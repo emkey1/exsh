@@ -2,6 +2,7 @@
 
 #include "compiler/bytecode.h"
 #include "core/cache.h"
+#include "core/bundle.h"
 #include "shell/builtins.h"
 #include "shell/codegen.h"
 #include "shell/opt.h"
@@ -822,7 +823,12 @@ int shellRunSource(const char *source,
         fprintf(stderr, "[shell-run] chunk-init\n");
     }
     bool used_cache = false;
-    if (!options->no_cache && path && path[0]) {
+    if (options->bundle) {
+        if (!pscalBundleLoadChunk(options->bundle, &chunk)) {
+            goto cleanup;
+        }
+        used_cache = true;
+    } else if (!options->no_cache && !options->bundle_out && path && path[0]) {
         used_cache = loadBytecodeFromCache(path, kShellCompilerId, options->frontend_path, NULL, 0, &chunk);
     }
 
@@ -835,6 +841,17 @@ int shellRunSource(const char *source,
         }
         if (!options->no_cache && path && path[0]) {
             saveBytecodeToCache(path, kShellCompilerId, &chunk);
+        }
+        if (options->bundle_out) {
+            /* What bash would only find on reaching it is an error here: there is no
+             * running up to it later. */
+            if (syntax_error_later) {
+                goto cleanup;
+            }
+            exit_code = pscalBundleWrite(options->bundle_out, path, &chunk, source, strlen(source))
+                            ? EXIT_SUCCESS
+                            : EXIT_FAILURE;
+            goto cleanup;
         }
         if (!options->quiet) {
             fprintf(stderr, "Compilation successful. Bytecode size: %d bytes, Constants: %d\n",

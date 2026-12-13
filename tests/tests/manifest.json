@@ -2623,6 +2623,15 @@
             "script": "Tests/exsh/tests/procsub_source.exsh",
             "expect": "runtime_ok",
             "expected_stdout": "in the file\nsourced=1\nbig=yes"
+        },
+        {
+            "id": "bundle_script",
+            "name": "exsh --bundle writes a script as one executable",
+            "category": "runtime",
+            "description": "The bundled copy runs from another directory with the same output as the script, takes every word (options too) as a positional parameter, exits with the script's status, and is refused once its program bytes change. Not on iOS, where the app writes no executables.",
+            "script": "Tests/exsh/tests/bundle_script.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "same output\nargc 2\narg [one]\narg [two words]\nhello one\nupper SUB\nstatus 7\ndamaged status 1\ndamaged refused\nno script status 2"
         }
     ]
 }

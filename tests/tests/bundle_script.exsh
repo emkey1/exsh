@@ -1,0 +1,33 @@
+#!/usr/bin/env exsh
+# exsh --bundle writes a script as one executable: a copy of exsh with the script's bytecode and
+# text after it. The copy runs from anywhere, takes every word as a positional parameter (options
+# included), and gives the script's exit status. A copy whose program bytes were changed is refused.
+dir=$(mktemp -d "${TMPDIR:-/tmp}/exsh-bundle.XXXXXX") || exit 1
+trap 'rm -rf "$dir"' EXIT
+cat > "$dir/greet.sh" <<'SCRIPT'
+greet() { printf 'hello %s\n' "$1"; }
+echo "argc $#"
+for a in "$@"; do echo "arg [$a]"; done
+greet "${1:-world}"
+echo "upper $(echo sub | tr a-z A-Z)"
+case $2 in quit) exit 7 ;; esac
+SCRIPT
+exsh "$dir/greet.sh" one "two words" > "$dir/source.out"
+exsh --bundle "$dir/greet.sh" -o "$dir/greet" || echo "bundle failed"
+mkdir "$dir/elsewhere"
+cp "$dir/greet" "$dir/elsewhere/copy"
+rm "$dir/greet.sh" "$dir/greet"
+cd "$dir/elsewhere" || exit 1
+./copy one "two words" > "$dir/bundle.out"
+cmp -s "$dir/source.out" "$dir/bundle.out" && echo "same output"
+cat "$dir/bundle.out"
+./copy --help quit > /dev/null
+echo "status $?"
+# A program byte changed: the trailer's hash no longer matches.
+size=$(wc -c < copy)
+printf 'X' | dd of=copy bs=1 seek=$((size - 70)) conv=notrunc 2>/dev/null
+./copy 2> err.txt
+echo "damaged status $?"
+grep -q 'does not match' err.txt && echo "damaged refused"
+exsh --bundle 2>/dev/null
+echo "no script status $?"

@@ -38,6 +38,7 @@ void shellHistoryLoadFromFile(void);
 #include "core/preproc.h"
 #include "core/build_info.h"
 #include "core/cache.h"
+#include "core/bundle.h"
 #include "compiler/bytecode.h"
 #include "backend_ast/builtin.h"
 #include "ext_builtins/register.h"
@@ -790,7 +791,17 @@ static const char *SHELL_USAGE =
     "     --semantic-warnings         Emit semantic analysis warnings.\n"
     "     --vm-trace-head=N           Trace first N VM instructions.\n"
     "     --verbose                 Print compilation/cache status messages.\n"
+    "     --bundle <script> [-o <out>]  Write the script as one executable (this shell plus its\n"
+    "                                 bytecode and text) instead of running it; <out> defaults\n"
+    "                                 to the script's name without extension.\n"
     "     -d                          Enable verbose VM error diagnostics.\n";
+
+#ifndef PSCAL_NO_CLI_ENTRYPOINTS
+/* Set by main() when this executable is a bundle (core/bundle.h): exsh_main
+ * runs the script it carries, with every word after argv[0] a positional
+ * parameter, and reads no options. */
+static PSCAL_THREAD_LOCAL PscalBundle *s_self_bundle = NULL;
+#endif
 
 static ssize_t shellReadFd(int fd, void *buf, size_t count) {
     if (count == 0) {
@@ -4943,6 +4954,18 @@ int exsh_main(int argc, char **argv) {
     int prune_cache_flag = 0;
     const char *path = NULL;
     int arg_start_index = 0;
+    int bundle_flag = 0;
+    const char *bundle_out = NULL;
+    char *bundle_default_out = NULL;
+    const PscalBundle *self_bundle = NULL;
+#ifndef PSCAL_NO_CLI_ENTRYPOINTS
+    self_bundle = s_self_bundle;
+    s_self_bundle = NULL;
+#endif
+    if (self_bundle) {
+        path = argc > 0 ? argv[0] : "exsh";
+        arg_start_index = 1;
+    }
     const char *command_string = NULL;
     const char *command_arg0 = NULL;
     int command_param_start = -1;
@@ -4983,7 +5006,7 @@ int exsh_main(int argc, char **argv) {
         "kill %1 || true\n"
         "kill %3 || true\n";
 
-    for (int i = 1; i < argc; ++i) {
+    for (int i = self_bundle ? argc : 1; i < argc; ++i) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("%s", SHELL_USAGE);
             EXSH_RETURN(vmExitWithCleanup(EXIT_SUCCESS));
@@ -5013,6 +5036,10 @@ int exsh_main(int argc, char **argv) {
             options.quiet = false;
         } else if (strcmp(argv[i], "-d") == 0) {
             options.verbose_errors = true;
+        } else if (strcmp(argv[i], "--bundle") == 0) {
+            bundle_flag = 1;
+        } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            bundle_out = argv[++i];
         } else if (strcmp(argv[i], "-c") == 0) {
             if (i + 1 >= argc) {
                 const char *program = options.frontend_path ? options.frontend_path : "exsh";
@@ -5070,6 +5097,25 @@ int exsh_main(int argc, char **argv) {
         EXSH_RETURN(vmExitWithCleanup(pruneBytecodeCache(stdout, !options.quiet)));
     }
 
+    if (bundle_out && !bundle_flag) {
+        fprintf(stderr, "exsh: -o names the output of --bundle\n");
+        EXSH_RETURN(vmExitWithCleanup(2));
+    }
+    if (bundle_flag) {
+        if (!path) {
+            fprintf(stderr, "exsh: --bundle needs a script file\n");
+            EXSH_RETURN(vmExitWithCleanup(2));
+        }
+        if (!pscalBundleTrailingArgs("exsh", argc, argv, arg_start_index, &bundle_out)) {
+            EXSH_RETURN(vmExitWithCleanup(2));
+        }
+        arg_start_index = argc;
+        if (!bundle_out) {
+            bundle_default_out = pscalBundleDefaultOutput(path);
+            bundle_out = bundle_default_out;
+        }
+    }
+
     shellSyncIdentityEnvFromPasswd();
     setenv("EXSH_LAST_STATUS", "0", 1);
 #if defined(PSCAL_TARGET_IOS)
@@ -5105,7 +5151,17 @@ int exsh_main(int argc, char **argv) {
     if (path) {
         shellRuntimeSetInteractive(false);
         errno = 0;
-        char *src = shellLoadFile(path);
+        char *src = NULL;
+        if (self_bundle) {
+            src = strdup(self_bundle->source ? self_bundle->source : "");
+            if (!self_bundle->source) {
+                fprintf(stderr, "%s: this bundle carries no script text\n", path);
+                free(src);
+                EXSH_RETURN(vmExitWithCleanup(EXIT_FAILURE));
+            }
+        } else {
+            src = shellLoadFile(path);
+        }
         if (!src) {
             /* As a shell reports a script it could not find or could not read. */
             EXSH_RETURN(errno == ENOENT ? 127 : (errno != 0 ? 126 : EXIT_FAILURE));
@@ -5119,9 +5175,12 @@ int exsh_main(int argc, char **argv) {
         bool exit_requested = false;
         ShellRunOptions script_options = options;
         script_options.exit_on_signal = true;
+        script_options.bundle = self_bundle;
+        script_options.bundle_out = bundle_out;
         int status = shellRunSource(src, path, &script_options, &exit_requested);
         (void)exit_requested;
         free(src);
+        free(bundle_default_out);
         shellRuntimeSetArg0(options.frontend_path);
         EXSH_RETURN(vmExitWithCleanup(status));
     }
@@ -5193,6 +5252,17 @@ int main(int argc, char **argv) {
         return hostBridgeRun(argc, argv);
     }
 #endif
+    PscalBundle bundle;
+    int bundled = pscalBundleOpenSelf(FRONTEND_KIND_SHELL, &bundle);
+    if (bundled < 0) {
+        return EXIT_FAILURE;
+    }
+    if (bundled > 0) {
+        s_self_bundle = &bundle;
+        int status = exsh_main(argc, argv);
+        pscalBundleFree(&bundle);
+        return status;
+    }
     return exsh_main(argc, argv);
 }
 #elif defined(PSCAL_TARGET_IOS) && defined(SDL)

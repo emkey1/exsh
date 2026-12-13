@@ -31,6 +31,12 @@ typedef struct ShellRunOptions {
     /* eval, $(...) and <(...): the text's lines count on from the command holding it. */
     int first_line;
     const char *frontend_path;
+    /* --bundle (core/bundle.h): compile the script and write it, with its text, to this
+     * executable path instead of running it. */
+    const char *bundle_out;
+    /* This executable is a bundle: run the chunk it carries, as a cache hit runs (the text
+     * given is the script's own, parsed for what goes on after a discarded command). */
+    const struct PscalBundle *bundle;
 } ShellRunOptions;
 
 typedef struct ShellSymbolTableScope {

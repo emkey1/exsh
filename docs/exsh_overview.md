@@ -28,6 +28,11 @@ ends:
 - `--dump-bytecode-only` disassembles and exits without running the VM.
 - `--dump-ext-builtins` lists available shell builtins.
 - `--no-cache` compiles fresh; it neither reads nor writes the bytecode cache.
+- `--bundle <script> [-o out]` writes the script as one executable instead of
+  running it: a copy of `exsh` with the compiled script and its text appended.
+  Run the result with the script's arguments. This is for distribution, not
+  source protection: the script text is stored readable. Not available in the
+  iOS app. See [bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
 - `--prune-cache` removes cache entries whose source file no longer exists, then exits.
 - `--semantic-warnings` enables semantic analysis diagnostics prior to execution.
 - `--vm-trace-head=<N>` traces the first `N` VM instructions (the same toggle as
