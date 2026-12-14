@@ -26,7 +26,8 @@ k=$(ssh-keygen -y -P secret1 -f e); [ "$k" = "$(cat e.pub)" ] && echo "public in
 ( ssh-keygen -q -t ed25519 -N "" -f s > /dev/null 2>&1 ); echo "subshell $?"
 ( ssh-keygen -q -t ed25519 -N "" -f s2 > /dev/null 2>&1 ); echo "subshell again $?"
 
-# No -N and no terminal: the end of input is an empty passphrase, and the key is made.
+# No -N and no terminal (the harness gives every test a session of its own, with no
+# controlling terminal): the end of input is an empty passphrase, and the key is made.
 ssh-keygen -q -t ed25519 -C empty -f p < /dev/null > /dev/null 2>&1; echo "no passphrase given $?"
 ssh-keygen -y -P "" -f p > /dev/null; echo "unencrypted $?"
 

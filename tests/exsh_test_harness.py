@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import shlex
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -152,6 +153,46 @@ def ensure_bash(command_override: Optional[str]) -> Path:
     raise FileNotFoundError("Unable to locate a bash executable")
 
 
+def _run_alone(cmd: List[str], env: Dict[str, str], stdin: Optional[str]) -> subprocess.CompletedProcess[str]:
+    """Run one test command in a session of its own, as subprocess.run would.
+
+    A new session has no controlling terminal, so a test runs the same from a
+    terminal (tmux, an ssh login) as from cron or CI: a program that opens
+    /dev/tty, as ssh-keygen does for a passphrase, gets no terminal instead of
+    stopping on SIGTTOU/SIGTTIN. On a timeout the whole process group is
+    killed, so a stopped or runaway grandchild that holds the output pipes
+    cannot hang the suite.
+    """
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(REPO_ROOT),
+        text=True,
+        errors=OUTPUT_ERRORS,
+        stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(input=stdin, timeout=DEFAULT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            # Something left the group and still holds a pipe: stop reading.
+            for stream in (proc.stdout, proc.stderr):
+                if stream is not None:
+                    stream.close()
+            proc.wait()
+        raise subprocess.TimeoutExpired(cmd, DEFAULT_TIMEOUT)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def run_exsh(executable: Path, case: TestCase, extra_args: Optional[List[str]] = None) -> subprocess.CompletedProcess[str]:
     cmd = [str(executable)]
     if extra_args:
@@ -171,16 +212,7 @@ def run_exsh(executable: Path, case: TestCase, extra_args: Optional[List[str]] =
         env["PATH"] = f"{tool_bin}:{current_path}"
     else:
         env["PATH"] = tool_bin
-    return subprocess.run(
-        cmd,
-        cwd=str(REPO_ROOT),
-        text=True,
-        errors=OUTPUT_ERRORS,
-        capture_output=True,
-        timeout=DEFAULT_TIMEOUT,
-        env=env,
-        input=case.stdin,
-    )
+    return _run_alone(cmd, env, case.stdin)
 
 
 def run_bash(
@@ -197,16 +229,7 @@ def run_bash(
         cmd = [str(bash_executable), "--noprofile", "--norc", *extra_args, str(case.script)]
     env = os.environ.copy()
     env.update(case.env)
-    return subprocess.run(
-        cmd,
-        cwd=str(REPO_ROOT),
-        text=True,
-        errors=OUTPUT_ERRORS,
-        capture_output=True,
-        timeout=DEFAULT_TIMEOUT,
-        env=env,
-        input=stdin,
-    )
+    return _run_alone(cmd, env, stdin)
 
 
 def _normalise_parity_stderr(text: str) -> str:
