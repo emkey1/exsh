@@ -7,6 +7,12 @@
 command -v python3 > /dev/null 2>&1 || exit 77
 perl -e 'exit 0' 2> /dev/null || exit 77
 set -- $(ps -o args= -p $$)
+# A bundled script is its own executable, with no interpreter in front: its scripts run with exsh
+# by name.
+if [ "$1" = "$0" ]; then
+    set -- "$(command -v exsh)"
+    [ -n "$1" ] || exit 77
+fi
 d="${TMPDIR:-/tmp}/exsh-terminal-keys.$$"
 rm -rf "$d"
 mkdir -p "$d"
