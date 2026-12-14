@@ -787,6 +787,8 @@ static const char *SHELL_USAGE =
     "     --dump-bytecode-only        Disassemble bytecode and exit.\n"
     "     --dump-ext-builtins         List builtin commands.\n"
     "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
+    "     --native                    Translate the script to C, compile it with the system C compiler\n"
+    "                                 (cached in ~/.pscal/native_cache) and run that; the VM if it fails.\n"
     "     --prune-cache               Remove cached bytecode whose source file is gone, then exit.\n"
     "     --semantic-warnings         Emit semantic analysis warnings.\n"
     "     --vm-trace-head=N           Trace first N VM instructions.\n"
@@ -794,6 +796,8 @@ static const char *SHELL_USAGE =
     "     --bundle <script> [-o <out>]  Write the script as one executable (this shell plus its\n"
     "                                 bytecode and text) instead of running it; <out> defaults\n"
     "                                 to the script's name without extension.\n"
+    "     --build <script> [-o <out>]   As --bundle, and the script translated to C and compiled with\n"
+    "                                 the system C compiler goes in too; the executable runs that.\n"
     "     -d                          Enable verbose VM error diagnostics.\n";
 
 #ifndef PSCAL_NO_CLI_ENTRYPOINTS
@@ -4912,6 +4916,10 @@ int exsh_main(int argc, char **argv) {
     } while (0)
 #endif
     ShellRunOptions options = {0};
+    /* --native and --build apply to the script or the -c text only: not to each line
+     * at a prompt, nor to startup files. */
+    bool native_flag = false;
+    bool build_flag = false;
     options.frontend_path = (argc > 0) ? argv[0] : "exsh";
     options.quiet = true;
     options.suppress_warnings = true;
@@ -5028,6 +5036,11 @@ int exsh_main(int argc, char **argv) {
             prune_cache_flag = 1;
         } else if (strcmp(argv[i], "--no-cache") == 0) {
             options.no_cache = 1;
+        } else if (strcmp(argv[i], "--native") == 0) {
+            native_flag = true;
+        } else if (strcmp(argv[i], "--build") == 0) {
+            bundle_flag = 1;
+            build_flag = true;
         } else if (strcmp(argv[i], "--semantic-warnings") == 0) {
             options.suppress_warnings = false;
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
@@ -5098,7 +5111,7 @@ int exsh_main(int argc, char **argv) {
     }
 
     if (bundle_out && !bundle_flag) {
-        fprintf(stderr, "exsh: -o names the output of --bundle\n");
+        fprintf(stderr, "exsh: -o names the output of --bundle or --build\n");
         EXSH_RETURN(vmExitWithCleanup(2));
     }
     if (bundle_flag) {
@@ -5177,6 +5190,8 @@ int exsh_main(int argc, char **argv) {
         script_options.exit_on_signal = true;
         script_options.bundle = self_bundle;
         script_options.bundle_out = bundle_out;
+        script_options.native = native_flag;
+        script_options.build = build_flag;
         int status = shellRunSource(src, path, &script_options, &exit_requested);
         (void)exit_requested;
         free(src);
@@ -5201,6 +5216,7 @@ int exsh_main(int argc, char **argv) {
         }
         shellRuntimeSetInteractive(false);
         ShellRunOptions command_options = options;
+        command_options.native = native_flag;
         command_options.no_cache = 1;
         command_options.exit_on_signal = true;
         bool exit_requested = false;

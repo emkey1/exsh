@@ -37,6 +37,10 @@ typedef struct ShellRunOptions {
     /* This executable is a bundle: run the chunk it carries, as a cache hit runs (the text
      * given is the script's own, parsed for what goes on after a discarded command). */
     const struct PscalBundle *bundle;
+    /* --native: the script's code translated to C and compiled (desktop). */
+    bool native;
+    /* --build: the bundle written for bundle_out also carries that C, compiled. */
+    bool build;
 } ShellRunOptions;
 
 typedef struct ShellSymbolTableScope {

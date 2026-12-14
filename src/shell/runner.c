@@ -11,6 +11,9 @@
 #include "symbol/symbol.h"
 #include "backend_ast/builtin.h"
 #include "vm/vm.h"
+#include "vm/vm_native.h"
+#include "compiler/bytecode_link.h"
+#include <limits.h>
 #include "core/globals.h"
 #include "common/path_virtualization.h"
 
@@ -827,6 +830,13 @@ int shellRunSource(const char *source,
         if (!pscalBundleLoadChunk(options->bundle, &chunk)) {
             goto cleanup;
         }
+        if (options->bundle->native_size > 0) {
+            char native_err[512];
+            if (!vmNativeAttachEmbedded(&chunk, options->bundle->native_data, options->bundle->native_size,
+                                        native_err, sizeof(native_err))) {
+                fprintf(stderr, "exsh: %s; running in the VM.\n", native_err);
+            }
+        }
         used_cache = true;
     } else if (!options->no_cache && !options->bundle_out && path && path[0]) {
         used_cache = loadBytecodeFromCache(path, kShellCompilerId, options->frontend_path, NULL, 0, &chunk);
@@ -848,9 +858,23 @@ int shellRunSource(const char *source,
             if (syntax_error_later) {
                 goto cleanup;
             }
-            exit_code = pscalBundleWrite(options->bundle_out, path, &chunk, source, strlen(source))
-                            ? EXIT_SUCCESS
-                            : EXIT_FAILURE;
+            bool written = pscalBundleWrite(options->bundle_out, path, &chunk, source, strlen(source));
+            if (written && options->build) {
+                /* Linked as loading the bundle will link it, then translated, compiled and appended. */
+                char link_err[256], lib[PATH_MAX + 64];
+                if (gPscalOptDisabled) {
+                    fprintf(stderr, "exsh: --build: -O0 is not supported yet; use --bundle\n");
+                    written = false;
+                } else if (!pscalLinkGlobalSlots(&chunk, link_err, sizeof(link_err))) {
+                    fprintf(stderr, "exsh: --build: failed to link global slots: %s\n", link_err);
+                    written = false;
+                } else {
+                    written = vmNativeBuildLibrary(&chunk, procedure_table, !options->quiet, lib, sizeof(lib)) &&
+                              pscalBundleAttachNative(options->bundle_out, lib);
+                }
+                if (!written) unlink(options->bundle_out);
+            }
+            exit_code = written ? EXIT_SUCCESS : EXIT_FAILURE;
             goto cleanup;
         }
         if (!options->quiet) {
@@ -932,6 +956,9 @@ int shellRunSource(const char *source,
     ShellDiscardBase discard_base;
     shellRuntimeDiscardBase(&discard_base);
     void *substitution_traps = options->inherit_locals ? shellRuntimeSubstitutionTrapsPutAside() : NULL;
+    if (options->native && !options->bundle && !gPscalOptDisabled && vm->trace_head_instructions <= 0) {
+        vmNativePrepare(&chunk, procedure_table, !options->quiet);
+    }
     InterpretResult result = interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
     left_stages = !options->share_runtime_context && shellRuntimeChunkLeftStages();
     /* At a prompt that waits for the line after: a known difference, listed in the release notes. */
