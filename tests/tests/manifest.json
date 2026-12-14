@@ -1170,9 +1170,6 @@
             "description": "On iOS/vproc, watch should resolve local scripts for both foo and ./foo forms instead of returning command-not-found.",
             "script": "Tests/exsh/tests/watch_local_script_path_ios.exsh",
             "expect": "runtime_ok",
-            "env": {
-                "RUN_VPROC_TESTS": "1"
-            },
             "expected_stdout": "watch-local:foo-resolve:ok\nwatch-local:dot-resolve:ok\nwatch-local:foo-status:ok\nwatch-local:dot-status:ok"
         },
         {

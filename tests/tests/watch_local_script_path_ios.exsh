@@ -1,5 +1,13 @@
 #!/usr/bin/env exsh
 
+# The shell's own watch (smallclue's, where -c is a count) exists only in the iOS build;
+# a host build would run the system's procps watch, whose -c means colour, and loop or
+# fail on whatever terminal it finds. Tests/run_exsh_ios_host_tests.sh runs this one.
+# The harness treats exit code 77 as a skip.
+if [ "${RUN_VPROC_TESTS:-0}" != "1" ]; then
+    exit 77
+fi
+
 tmp=".tmp-watch-local-script-$$"
 rm -rf "$tmp"
 mkdir "$tmp" || exit 1
