@@ -112,6 +112,15 @@ static _Thread_local bool gInteractiveLineFilledRow = false;
 static _Thread_local uint64_t gInteractiveDrawnHash = 0;
 static _Thread_local size_t gInteractiveDrawnLength = 0;
 static _Thread_local bool gInteractiveDrawnAtEnd = false;
+/* And for drawing only what changed: the line's bytes, a hash of the prompt, the width it was
+ * drawn at, the column the cursor was left on and where the line ended. */
+static _Thread_local char *gInteractiveDrawnText = NULL;
+static _Thread_local size_t gInteractiveDrawnTextCap = 0;
+static _Thread_local uint64_t gInteractiveDrawnPromptHash = 0;
+static _Thread_local size_t gInteractiveDrawnWidth = 0;
+static _Thread_local size_t gInteractiveDrawnCursorCol = 0;
+static _Thread_local size_t gInteractiveDrawnEndRow = 0;
+static _Thread_local size_t gInteractiveDrawnEndCol = 0;
 /* A byte read while finishing a UTF-8 character that turned out not to belong to it: the editor
  * takes it as the next key. */
 static _Thread_local int gInteractivePendingByte = -1;
@@ -1665,6 +1674,131 @@ static void interactiveOutAppend(InteractiveOut *out, const char *bytes, size_t 
     out->len += len;
 }
 
+/* Keeps what was drawn, for the next draw to compare with. Without the memory for it the next
+ * draw is a whole one. */
+static void interactiveRememberDrawn(uint64_t prompt_hash, const char *buffer, size_t length,
+                                     size_t term_width, size_t cursor_col, size_t end_row,
+                                     size_t end_col) {
+    gInteractiveDrawnPromptHash = prompt_hash;
+    gInteractiveDrawnWidth = term_width;
+    gInteractiveDrawnCursorCol = cursor_col;
+    gInteractiveDrawnEndRow = end_row;
+    gInteractiveDrawnEndCol = end_col;
+    if (length + 1 > gInteractiveDrawnTextCap) {
+        size_t cap = length + 64;
+        char *grown = (char *)realloc(gInteractiveDrawnText, cap);
+        if (!grown) {
+            free(gInteractiveDrawnText);
+            gInteractiveDrawnText = NULL;
+            gInteractiveDrawnTextCap = 0;
+            return;
+        }
+        gInteractiveDrawnText = grown;
+        gInteractiveDrawnTextCap = cap;
+    }
+    if (length > 0) {
+        memcpy(gInteractiveDrawnText, buffer, length);
+    }
+    gInteractiveDrawnText[length] = '\0';
+}
+
+static bool interactiveHasControlBytes(const char *text, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)text[i];
+        if (c < 0x20 || c == 0x7f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Moves the cursor from one row and column of the line to another. */
+static void interactiveOutMove(InteractiveOut *out, size_t from_row, size_t from_col,
+                               size_t to_row, size_t to_col) {
+    char seq[32];
+    if (to_row != from_row) {
+        size_t n = to_row > from_row ? to_row - from_row : from_row - to_row;
+        int len = snprintf(seq, sizeof(seq), "\033[%zu%c", n, to_row > from_row ? 'B' : 'A');
+        interactiveOutAppend(out, seq, (size_t)len);
+    }
+    if (to_col != from_col) {
+        if (to_col == 0) {
+            interactiveOutAppend(out, "\r", 1);
+        } else {
+            size_t n = to_col > from_col ? to_col - from_col : from_col - to_col;
+            int len = snprintf(seq, sizeof(seq), "\033[%zu%c", n, to_col > from_col ? 'C' : 'D');
+            interactiveOutAppend(out, seq, (size_t)len);
+        }
+    }
+}
+
+/* An edit inside the line, a deletion or a cursor move, with the prompt and the width as they
+ * were: the terminal keeps the glyphs before the first one that changed, so the draw starts
+ * there, writes the rest of the line, clears what the old line left beyond its new end, and
+ * puts the cursor back. Drawing the whole line for these redrew the prompt each time. A line
+ * that ends on the last column, or holds a control character, is drawn whole. */
+static bool interactiveDrawChanges(uint64_t prompt_hash, const char *prompt, const char *buffer,
+                                   size_t length, size_t term_width, size_t previous_row,
+                                   size_t cursor_row, size_t cursor_col, size_t end_row,
+                                   size_t end_col, bool filled_row) {
+    if (!gInteractiveLineDrawn || gInteractiveLineFilledRow || filled_row || term_width == 0 ||
+        !gInteractiveDrawnText || prompt_hash != gInteractiveDrawnPromptHash ||
+        term_width != gInteractiveDrawnWidth || gInteractiveDrawnLength >= gInteractiveDrawnTextCap ||
+        interactiveHasControlBytes(gInteractiveDrawnText, gInteractiveDrawnLength) ||
+        (buffer && interactiveHasControlBytes(buffer, length))) {
+        return false;
+    }
+    const char *old = gInteractiveDrawnText;
+    const size_t old_length = gInteractiveDrawnLength;
+    size_t same = 0;
+    const size_t shorter = old_length < length ? old_length : length;
+    while (same < shorter && old[same] == buffer[same]) {
+        ++same;
+    }
+    /* Start on a glyph's first byte. */
+    while (same > 0 && same < length && ((unsigned char)buffer[same] & 0xC0) == 0x80) {
+        --same;
+    }
+    while (same > 0 && same < old_length && ((unsigned char)old[same] & 0xC0) == 0x80) {
+        --same;
+    }
+    size_t from_row = 0;
+    size_t from_col = 0;
+    interactiveComputeDisplayMetrics(prompt, buffer, same, same, term_width,
+                                     &from_row, &from_col, NULL, NULL, NULL);
+
+    InteractiveOut out;
+    out.len = 0;
+    out.cap = (length - same) + 64;
+    out.data = (char *)malloc(out.cap);
+    const bool old_ran_further = gInteractiveDrawnEndRow > end_row ||
+        (gInteractiveDrawnEndRow == end_row && gInteractiveDrawnEndCol > end_col);
+    size_t at_row = previous_row;
+    size_t at_col = gInteractiveDrawnCursorCol;
+    if (same < length || old_ran_further) {
+        interactiveOutMove(&out, at_row, at_col, from_row, from_col);
+        at_row = from_row;
+        at_col = from_col;
+        if (same < length) {
+            interactiveOutAppend(&out, buffer + same, length - same);
+            at_row = end_row;
+            at_col = end_col;
+        }
+        if (old_ran_further) {
+            interactiveOutAppend(&out, "\033[J", 3);
+        }
+    }
+    /* Only the cursor moved: straight there. */
+    interactiveOutMove(&out, at_row, at_col, cursor_row, cursor_col);
+    if (out.data) {
+        if (out.len > 0) {
+            shellWriteStdout(out.data, out.len);
+        }
+        free(out.data);
+    }
+    return true;
+}
+
 /* Draws the prompt and the line again, from where the last draw left the cursor:
  * *displayed_prompt_lines is how many rows that is below the row the prompt starts on. */
 static void redrawInteractiveLine(const char *prompt,
@@ -1699,6 +1833,7 @@ static void redrawInteractiveLine(const char *prompt,
     if (prompt) {
         hash_before_last = interactiveHashBytes(hash_before_last, prompt, strlen(prompt));
     }
+    const uint64_t prompt_hash = hash_before_last;
     if (buffer && length > 0) {
         hash_before_last = interactiveHashBytes(hash_before_last, buffer, length - 1);
     }
@@ -1721,6 +1856,22 @@ static void redrawInteractiveLine(const char *prompt,
         }
         gInteractiveDrawnHash = hash_now;
         gInteractiveDrawnLength = length;
+        interactiveRememberDrawn(prompt_hash, buffer, length, term_width, cursor_col, end_row, end_col);
+        return;
+    }
+
+    if (interactiveDrawChanges(prompt_hash, prompt, buffer, length, term_width, previous_prompt_lines,
+                               cursor_row, cursor_col, end_row, end_col, filled_row)) {
+        if (displayed_length) {
+            *displayed_length = length;
+        }
+        if (displayed_prompt_lines) {
+            *displayed_prompt_lines = cursor_row;
+        }
+        gInteractiveDrawnHash = hash_now;
+        gInteractiveDrawnLength = length;
+        gInteractiveDrawnAtEnd = cursor == length;
+        interactiveRememberDrawn(prompt_hash, buffer, length, term_width, cursor_col, end_row, end_col);
         return;
     }
 
@@ -1773,6 +1924,7 @@ static void redrawInteractiveLine(const char *prompt,
     gInteractiveDrawnHash = hash_now;
     gInteractiveDrawnLength = length;
     gInteractiveDrawnAtEnd = cursor == length;
+    interactiveRememberDrawn(prompt_hash, buffer, length, term_width, cursor_col, end_row, end_col);
 }
 
 /* Puts the cursor after the last glyph of the line. The line can run on below the cursor, and

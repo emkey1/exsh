@@ -551,6 +551,45 @@ def scenario_wrapped_line_cursor_keys(shell: PtyShell) -> tuple[bool, str]:
     return True, ""
 
 
+def scenario_wrapped_line_edits_draw_the_change(shell: PtyShell) -> tuple[bool, str]:
+    """Keys inside a wrapped line, and deletions, draw from the first glyph that changed: the
+    screen is the line printed once, and the prompt is never drawn again."""
+    ok, reason = _start_wrap_scenario(shell, "p> ")
+    if not ok:
+        return False, reason
+    for cols in (20, 31, 80):
+        text = _wrap_filler(cols * 2 + 9)
+        mark = _fresh_prompt(shell, cols, "p> ")
+        _type_text(shell, text)
+        problem = _screen_shows(shell, mark, cols, *_wants_line(cols, "p> ", text))
+        if problem:
+            return False, problem
+        middle = cols + 2
+        steps: list[tuple[bytes, str, int]] = []
+        steps.append((b"\x01" + b"\x1b[C" * middle, text, middle))
+        text = text[:middle] + "XY" + text[middle:]
+        steps.append((b"XY", text, middle + 2))
+        text = text[:middle + 1] + text[middle + 2:]
+        steps.append((b"\x7f", text, middle + 1))
+        text = text[:middle + 1] + text[middle + 2:]
+        steps.append((b"\x04", text, middle + 1))
+        steps.append((b"\x1b[D" * 5, text, middle - 4))
+        text = text[:middle - 4]
+        steps.append((b"\x0b", text, middle - 4))
+        text = text[:-1]
+        steps.append((b"\x05\x7f", text, len(text)))
+        for data, want_text, cursor in steps:
+            before = len(shell.raw)
+            shell.send(data)
+            problem = _screen_shows(shell, mark, cols, *_wants_line(cols, "p> ", want_text, cursor))
+            if problem:
+                return False, f"at {cols} columns after {data!r}: {problem}"
+            # A line that ends on a row's last column is still drawn whole.
+            if (3 + len(want_text)) % cols and b"p> " in bytes(shell.raw[before:]):
+                return False, f"at {cols} columns {data!r} drew the prompt again"
+    return True, ""
+
+
 def scenario_wrapped_line_enter_from_its_start(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _start_wrap_scenario(shell, "p> ")
     if not ok:
@@ -2672,6 +2711,12 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_line_wrap_typed_glyphs",
         name="Typed glyphs of two cells and none wrap as the terminal does",
         run=scenario_typed_glyphs_wrap,
+        env={"PS1": "p> "},
+    ),
+    Scenario(
+        test_id="interactive_line_wrap_edits",
+        name="Edits inside a wrapped line draw only what changed",
+        run=scenario_wrapped_line_edits_draw_the_change,
         env={"PS1": "p> "},
     ),
     Scenario(

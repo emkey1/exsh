@@ -4,6 +4,20 @@ Versions are `MAJOR.MINOR.PATCH` (see [README.md](README.md#versions)): MAJOR fo
 breaks a script that worked before, MINOR for new features or changed behaviour, PATCH for fixes
 only. One entry per release that changes exsh.
 
+## 2.1.0 (PSCAL V.1R35)
+
+- `exsh --bundle SCRIPT [-o OUT]` writes a script, with the scripts it sources, as one
+  executable file.
+- `exsh --native` and `--build` translate a script to C, as the other PSCAL frontends do.
+- The prompt redraws only what changed. A key typed at the end of the line draws that one glyph,
+  and an edit inside a long or wrapped line rewrites from the change onwards instead of the
+  prompt and the whole line, which made typing lag in the iOS app.
+- A typed line is not ended by an interrupt noted while the shell sat at its prompt.
+- iOS: a `#!` line naming `aether` runs the file with aether.
+
+The details are in `RELEASE_NOTES_V.1R35.md` in the [pscal](https://github.com/emkey1/pscal)
+repository.
+
 ## 2.0.0 (PSCAL V.1R34)
 
 The first numbered release. `VERSION` held `2026-09-19-1`, a date never bumped.
