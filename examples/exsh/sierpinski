@@ -418,14 +418,9 @@ run_exsh_builtin Write "int:1" "str:Done. Press any key to exit."
 
 SKIP_WAIT=${SIERPINSKI_SKIP_WAIT:-0}
 if [ "$HEADLESS_MODE" != "1" ] && [ -t 0 ] && [ "$SKIP_WAIT" != "1" ]; then
-    while :; do
-        if ! run_exsh_builtin_capture ReadKey; then
-            break
-        fi
-        if [ -n "${RUN_EXSH_BUILTIN_STDOUT:-}" ]; then
-            break
-        fi
-    done
+    # Any key ends the wait. Enter reads as a newline, which $(...) strips to an empty
+    # string, so waiting for a non-empty one made Enter the one key that did nothing.
+    run_exsh_builtin_capture ReadKey || :
 fi
 run_exsh_builtin ClrScr
 
