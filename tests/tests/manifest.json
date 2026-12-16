@@ -365,6 +365,15 @@
             "expected_stdout": "iterations:18\nunique:1\nunique_ids:1\nwait_statuses:0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nstatus_requeries:consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed consumed"
         },
         {
+            "id": "thread_wait_in_function",
+            "name": "A function shares the script's threads",
+            "category": "threading",
+            "description": "WaitForThread inside a shell function finds a thread the script or another function started.",
+            "script": "Tests/exsh/tests/thread_wait_in_function.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "script thread, function waits: 0\nfunction thread, script waits: 0\nfunction thread, function waits: 0\ntwo in one function: 0"
+        },
+        {
             "id": "dash_c_option",
             "name": "Dash-c executes inline commands",
             "category": "cli",

@@ -14,6 +14,9 @@ only. One entry per release that changes exsh.
   prompt and the whole line, which made typing lag in the iOS app.
 - A typed line is not ended by an interrupt noted while the shell sat at its prompt.
 - iOS: a `#!` line naming `aether` runs the file with aether.
+- A shell function waits for threads the script started: `WaitForThread` inside a function
+  called every such id invalid, so `examples/exsh/sierpinski_threads` drew and then failed.
+  The two Sierpinski examples work; the sequential one defaults to level 7 (13 took minutes).
 
 The details are in `RELEASE_NOTES_V.1R35.md` in the [pscal](https://github.com/emkey1/pscal)
 repository.

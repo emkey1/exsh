@@ -1,0 +1,33 @@
+#!/usr/bin/env exsh
+# A shell function shares the script's threads: it can wait for one the script
+# started, and the script can wait for one a function started. A function used to
+# run on a VM with a thread pool of its own, so these waits said "invalid thread id".
+
+wait_for() {
+    WaitForThread "$1"
+}
+
+spawn_one() {
+    SPAWNED=$(builtin ThreadSpawnBuiltin str:delay int:10)
+}
+
+top=$(builtin ThreadSpawnBuiltin str:delay int:10)
+wait_for "$top"
+echo "script thread, function waits: $?"
+
+spawn_one
+WaitForThread "$SPAWNED"
+echo "function thread, script waits: $?"
+
+spawn_one
+wait_for "$SPAWNED"
+echo "function thread, function waits: $?"
+
+wait_twice() {
+    local a b
+    a=$(builtin ThreadSpawnBuiltin str:delay int:10)
+    b=$(builtin ThreadSpawnBuiltin str:delay int:10)
+    WaitForThread "$a" && WaitForThread "$b"
+}
+wait_twice
+echo "two in one function: $?"

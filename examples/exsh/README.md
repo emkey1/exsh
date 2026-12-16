@@ -141,7 +141,9 @@ The sequential variant renders the same fractal without relying on worker
 threads. It shares the threaded demo's helpers for discovering the terminal
 size, hiding the cursor, and recursively drawing the triangle, but runs all of
 the recursion inline so it works on builds that omit the extended worker pool.
-You can customise the recursion depth and drawing character via
+It defaults to level 7, as much detail as a terminal shows: each level triples
+the work, and level 13 takes minutes when every point is a shell call.
+You can customise the recursion depth (up to 13) and drawing character via
 `SIERPINSKI_LEVEL` and `SIERPINSKI_CHAR`:
 
 ```sh

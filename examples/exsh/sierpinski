@@ -1,5 +1,4 @@
 #!/usr/bin/env exsh
-# DOES NOT WORK CURRENTLY.  WILL WORK ON FOR NEXT RELEASE
 # Render the Sierpinski triangle sequentially using the console builtins.
 # This variant mirrors the threaded demo but executes the recursion directly
 # in the foreground so it works on builds without worker support.
@@ -263,10 +262,12 @@ if [ -z "${CHAR_TO_DRAW+x}" ]; then
 fi
 export CHAR_TO_DRAW
 
-MAX_LEVEL_RAW="${SIERPINSKI_LEVEL:-13}"
+# Every level triples the work. Past 7 a terminal-sized triangle has no cell left to
+# fill, and level 13 draws 4.8 million points one shell call at a time (minutes).
+MAX_LEVEL_RAW="${SIERPINSKI_LEVEL:-7}"
 case "$MAX_LEVEL_RAW" in
     ''|*[!0-9]*)
-        MAX_LEVEL=13
+        MAX_LEVEL=7
         ;;
     *)
         MAX_LEVEL=$MAX_LEVEL_RAW
