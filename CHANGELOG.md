@@ -15,6 +15,10 @@ only. One entry per release that changes exsh.
   and an edit inside a long or wrapped line rewrites from the change onwards instead of the
   prompt and the whole line, which made typing lag in the iOS app.
 - A typed line is not ended by an interrupt noted while the shell sat at its prompt.
+- `exsh --deny proc` means "builtins only": the shell's own commands, functions, control flow
+  and `$(...)` run, and starting a program ends with status 126 and `NAME: running a program is
+  denied by --deny proc in this run`. It refused every command, `echo` and `if` included.
+- `builtin NAME` honours `--deny`: `exsh --deny net -c 'builtin DnsLookup host'` ran the lookup.
 - iOS: a `#!` line naming `aether` runs the file with aether.
 - A shell function waits for threads the script started: `WaitForThread` inside a function
   called every such id invalid, so `examples/exsh/sierpinski_threads` drew and then failed.
