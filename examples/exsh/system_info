@@ -1,0 +1,86 @@
+#!/usr/bin/env exsh
+# `builtin SystemInfo` describes the machine so a script can size its work to it.
+#
+# `builtin SystemInfo` prints every fact as key=value lines; `builtin SystemInfo KEY`
+# prints one value, or nothing for a key this machine does not have (a second
+# GPU, a CPU model the system does not name). The keys are listed in
+# pscal-core's docs/pscal_vm_builtins.md.
+#
+# This script prints what it found, then the plan a parallel job would make from
+# it: how many jobs at once, how much memory each may take, whether to use the
+# GPU, and how to place the jobs on NUMA nodes.
+# Usage: system_info [--all]   (--all prints the raw key=value lines too)
+
+si() { builtin SystemInfo "$1"; }
+num() { v=$(si "$1"); echo "${v:-0}"; }
+
+# Under `exsh --deny sys` (or PSCAL_VM_DENY=sys) SystemInfo is refused and the
+# command fails, so check once and plan without the hardware.
+if ! builtin SystemInfo os > /dev/null 2>&1; then
+    echo "SystemInfo is not allowed in this run: planning for one job"
+    exit 0
+fi
+
+if [ "${1:-}" = "--all" ]; then
+    builtin SystemInfo
+    echo
+    echo
+fi
+
+echo "Machine"
+echo "  system   : $(si os) on $(si arch)"
+model=$(si cpu.model)
+[ -n "$model" ] && echo "  CPU      : $model"
+echo "  cores    : $(num cpu.physical) ($(num cpu.logical) threads)"
+i=0
+while [ "$i" -lt "$(num cpu.types)" ]; do
+    echo "             $(num cpu.type.$i.cores) $(si cpu.type.$i.name) ($(si cpu.type.$i.class))"
+    i=$((i + 1))
+done
+echo "  memory   : $(num memory.mb) MB, $(num memory.available.mb) MB free"
+
+gpus=$(num gpu.count)
+i=0
+while [ "$i" -lt "$gpus" ]; do
+    line="  GPU $i    : $(si gpu.$i.name), $(num gpu.$i.cores) cores, $(num gpu.$i.memory.mb) MB"
+    [ "$(si gpu.$i.unified)" = 1 ] && line="$line shared with the CPU"
+    echo "$line"
+    i=$((i + 1))
+done
+
+nodes=$(num numa.nodes)
+echo "  NUMA     : $nodes node(s)"
+
+# One job per performance core. Efficiency cores are slower, so work split
+# evenly would wait on them; leave them to the rest of the system. A machine
+# that names no kinds of core counts all of them.
+jobs=$(num cpu.performance)
+[ "$jobs" -lt 1 ] && jobs=$(num cpu.logical)
+[ "$jobs" -lt 1 ] && jobs=1
+
+# Take at most half of the memory free now, shared among the jobs.
+# memory.available.mb is read again at every call, so ask just before starting.
+per_job=$(( $(num memory.available.mb) / 2 / jobs ))
+
+echo
+echo "Plan"
+echo "  jobs     : $jobs at once, one per performance core   (xargs -P $jobs, make -j $jobs)"
+eff=$(num cpu.efficiency)
+[ "$eff" -gt 0 ] && echo "  leave    : $eff efficiency cores for the rest of the system"
+echo "  memory   : up to $per_job MB per job"
+if [ "$gpus" -gt 0 ] && [ "$(num gpu.0.cores)" -gt 0 ]; then
+    echo "  GPU      : offload the heavy work to $(si gpu.0.name)"
+else
+    echo "  GPU      : none found, everything on the CPU"
+fi
+if [ "$nodes" -gt 1 ]; then
+    # Memory on another node is slower to reach: start each group of jobs on its
+    # own node's CPUs (numactl --cpunodebind=N --membind=N on Linux).
+    i=0
+    while [ "$i" -lt "$nodes" ]; do
+        echo "  node $i   : jobs on CPUs $(si numa.$i.cpus), $(num numa.$i.memory.mb) MB local"
+        i=$((i + 1))
+    done
+else
+    echo "  NUMA     : one node, no placement needed"
+fi
