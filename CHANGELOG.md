@@ -9,6 +9,8 @@ only. One entry per release that changes exsh.
 - `exsh --bundle SCRIPT [-o OUT]` writes a script, with the scripts it sources, as one
   executable file.
 - `exsh --native` and `--build` translate a script to C, as the other PSCAL frontends do.
+- `builtin SystemInfo` prints the machine's CPUs, memory, NUMA nodes and GPUs as `key=value` lines, and
+  `builtin SystemInfo cpu.performance` one value, so a script can size its work.
 - The prompt redraws only what changed. A key typed at the end of the line draws that one glyph,
   and an edit inside a long or wrapped line rewrites from the change onwards instead of the
   prompt and the whole line, which made typing lag in the iOS app.

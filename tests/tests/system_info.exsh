@@ -1,0 +1,8 @@
+# SystemInfo as a shell builtin: the text, and one key's value.
+lines=$(builtin SystemInfo | grep -c '=')
+perf=$(builtin SystemInfo cpu.performance)
+eff=$(builtin SystemInfo cpu.efficiency)
+phys=$(builtin SystemInfo cpu.physical)
+[ "$lines" -gt 5 ] && echo "lines ok"
+[ $((perf + eff)) -eq "$phys" ] && echo "cores ok"
+echo "missing [$(builtin SystemInfo no.such.key)]"

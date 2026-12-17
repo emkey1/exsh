@@ -374,6 +374,15 @@
             "expected_stdout": "script thread, function waits: 0\nfunction thread, script waits: 0\nfunction thread, function waits: 0\ntwo in one function: 0"
         },
         {
+            "id": "system_info",
+            "name": "SystemInfo builtin",
+            "category": "builtins",
+            "description": "SystemInfo prints the machine's key=value facts, and with a key prints that value alone.",
+            "script": "Tests/exsh/tests/system_info.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "lines ok\ncores ok\nmissing []"
+        },
+        {
             "id": "dash_c_option",
             "name": "Dash-c executes inline commands",
             "category": "cli",
