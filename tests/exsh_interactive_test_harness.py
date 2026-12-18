@@ -1344,6 +1344,39 @@ def scenario_ctrl_c_interrupts_pascal_readkey_frontend(shell: PtyShell) -> tuple
     return True, "DiceGame interrupted by Ctrl-C without VM failure"
 
 
+def scenario_ctrl_d_ends_pascal_readln(shell: PtyShell) -> tuple[bool, str]:
+    """Ctrl-D at the start of a line is end of input for a Pascal readln on the
+    terminal: the variable gets '' and the program goes on, as in Free Pascal.
+    On iOS the read went past stdio, so readln took it for I/O error 1, which
+    {$I+} made fatal, and the second Ctrl-D reached the shell and ended it."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    source = _new_marker_path("ctrld-readln-src").with_suffix(".pas")
+    out = _new_marker_path("ctrld-readln-out")
+    marker = _new_marker_path("ctrld-readln-done")
+    source.write_text("program TwoAsk;\nvar a, b: string;\nbegin\n  readln(a);\n  readln(b);\n"
+                      "  writeln('a=', a, ' b=', b);\nend.\n")
+    for path in (out, marker):
+        _unlink_if_exists(path)
+    shell.send_line(f"pascal {_shell_path(source)} > {_shell_path(out)} 2>&1; touch {_shell_path(marker)}")
+    shell._pump(2.0)
+    shell.send(b"\x04")
+    shell._pump(0.6)
+    try:
+        shell.send(b"\x04")
+    except OSError:
+        return False, "the shell ended at the second Ctrl-D: readln did not take the first as end of input"
+    if not shell.wait_for_path(marker, timeout=8.0):
+        return False, "the program did not end after two Ctrl-Ds, or the shell ended"
+    got = out.read_text(errors="replace") if out.exists() else ""
+    for path in (source, out, marker):
+        _unlink_if_exists(path)
+    if got != "a= b=\n":
+        return False, f"output {got!r}, want 'a= b=\\n'"
+    return True, "each Ctrl-D ended one readln with ''"
+
+
 def scenario_ctrl_z_stops_shebang_frontend_and_restores_prompt(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _wait_for_prompt(shell)
     if not ok:
@@ -2490,6 +2523,12 @@ SCENARIOS: List[Scenario] = [
         name="Ctrl-Z stops foreground watch -n 3 top",
         run=scenario_ctrl_z_stops_watch_top_and_restores_prompt,
         needs=('watch', 'top'),
+    ),
+    Scenario(
+        test_id="interactive_ctrl_d_ends_pascal_readln",
+        name="Ctrl-D ends a Pascal readln on the terminal with '' and the program goes on",
+        run=scenario_ctrl_d_ends_pascal_readln,
+        needs=('pascal',),
     ),
     Scenario(
         test_id="interactive_ctrl_z_shebang_frontend_prompt",
