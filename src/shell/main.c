@@ -59,8 +59,8 @@ void shellHistoryLoadFromFile(void);
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
-/* The iOS build run on a Mac, for tests, reads a host terminal; the app reads its tabs'. */
-#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+/* The iOS build run on a Mac, for tests, reads a host terminal; the apps read their tabs'. */
+#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(PSCAL_MAC_APP)
 #define EXSH_HOST_TERMINAL 0
 #else
 #define EXSH_HOST_TERMINAL 1
