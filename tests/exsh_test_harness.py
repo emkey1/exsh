@@ -340,10 +340,16 @@ def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestRes
     bash_proc = None
     if case.expect == "match_bash":
         bash_override = case.bash_cmd
-        try:
-            bash_proc = run_bash(bash_executable, case, bash_override, case.bash_args, case.stdin)
-        except subprocess.TimeoutExpired as exc:
-            return TestResult(case=case, passed=False, reason=f"bash timed out after {exc.timeout:g}s")
+        # bash is the reference, not what is tested, and once in a long while it hangs in a signal
+        # test (bash 5 in CI, bash_parity_trap_delivery): it gets a second run. exsh never does.
+        for attempt in (1, 2):
+            try:
+                bash_proc = run_bash(bash_executable, case, bash_override, case.bash_args, case.stdin)
+                break
+            except subprocess.TimeoutExpired as exc:
+                if attempt == 2:
+                    return TestResult(case=case, passed=False, reason=f"bash timed out twice after {exc.timeout:g}s")
+                print(f"note: {case.test_id}: bash timed out after {exc.timeout:g}s, running it again", flush=True)
     return evaluate(case, proc, bash_proc)
 
 
