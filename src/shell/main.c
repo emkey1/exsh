@@ -4869,19 +4869,23 @@ static int exshRunChildCommand(int argc, char **argv) {
 #endif
 
 #if defined(PSCAL_TARGET_IOS)
+/* Whether renaming gave another path, and didn't only take a slash off the end. */
+static bool exshPathsDiffer(const char *before, const char *after) {
+    size_t length = strlen(after);
+    return strncmp(before, after, length) != 0 || (before[length] != '\0' && strcmp(before + length, "/") != 0);
+}
+
 /* The app's name for a host path under the root (/home for .../Documents/home), in out. With
  * resolve, another spelling of the root (/private/var against /var) is found through realpath. */
 static bool exshAppPathName(const char *host, char *out, size_t out_size, bool resolve) {
     if (!host || host[0] != '/') {
         return false;
     }
-    if (pathTruncateStrip(host, out, out_size) && strcmp(out, host) != 0) {
+    if (pathTruncateStrip(host, out, out_size) && exshPathsDiffer(host, out)) {
         return true;
     }
-    if (resolve && out_size >= PATH_MAX) {
-        return pscalPathVirtualized_realpath(host, out) != NULL && strcmp(out, host) != 0;
-    }
-    return false;
+    return resolve && out_size >= PATH_MAX && pscalPathVirtualized_realpath(host, out) != NULL &&
+           exshPathsDiffer(host, out);
 }
 
 /* A colon list with each host path renamed; "~", "." and the app's own names stay as they are. */
@@ -4957,6 +4961,9 @@ static void exshNameEnvironmentInAppTerms(void) {
     const char *tmp = getenv("TMPDIR");
     if (tmp && exshAppPathName(tmp, named, sizeof(named), true) && strcmp(named, "/") != 0) {
         setenv("TMPDIR", named, 1);
+    } else if (tmp) {
+        /* The host's own, which a sandboxed Mac app's process can get back at any time: no path here. */
+        setenv("TMPDIR", "/tmp", 1);
     }
     exshNameEnvListInAppTerms("PATH");
     exshNameEnvListInAppTerms("SESSIONPATH");
