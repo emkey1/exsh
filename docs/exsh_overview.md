@@ -1,9 +1,15 @@
 # exsh Front End
 
-The exsh front end compiles POSIX-style shell scripts to PSCAL bytecode and
-executes them through the shared virtual machine. It focuses on orchestrating
-external processes, pipelines, and the existing PSCAL builtin catalog instead of
-implementing a full interactive shell.
+exsh is PSCAL's shell: interactive, with line editing, history, completion and
+job control, and for scripts. It compiles shell source to PSCAL bytecode and
+runs it on the shared virtual machine. Bash scripts are meant to run unchanged
+(`BASH_VERSION` reports the bash release exsh matches), and the `builtin`
+command reaches the whole PSCAL builtin catalog on top of that.
+
+Paths below that start with `Examples/` or `Tests/` are in the
+[PSCAL umbrella](https://github.com/emkey1/pscal) checkout; in a clone of this
+repository alone the scripts are under `examples/exsh/` and the regression
+suite is `tests/run.sh`.
 
 ## Command line usage
 
@@ -12,10 +18,10 @@ Build the project with CMake and invoke the new `exsh` executable:
 ```sh
 cmake -S . -B build
 cmake --build build
-build/bin/exsh script.exsh [arguments]
+build/bin/exsh script.sh [arguments]
 ```
 
-`exsh` accepts the same tracing and bytecode inspection flags as the other front
+`exsh` accepts the same tracing, bytecode inspection and run flags as the other front
 ends:
 
 - `-v` prints the generated version string and latest git tag.
@@ -33,6 +39,18 @@ ends:
   Run the result with the script's arguments. This is for distribution, not
   source protection: the script text is stored readable. Not available in the
   iOS app. See [bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
+- `--build <script> [-o out]` does the same, with the script translated to C
+  and compiled inside; the executable runs that.
+- `--native` translates the script (or the `-c` text) to C, compiles it with
+  the system C compiler and runs that, cached in `~/.pscal/native_cache`. If a
+  step fails, the script runs in the VM with a notice. Not in the iOS app.
+- `--deny LIST` refuses builtins of these effect classes: `io`, `net`, `proc`,
+  `clock`, `random`, `ext`, `sys`, `all`. `--deny proc` gives a builtins-only
+  shell: its own commands, functions, control flow and `$(...)` run, and
+  starting a program ends with status 126 and
+  `NAME: running a program is denied by --deny proc in this run`.
+- `--fx-record FILE` and `--fx-replay FILE` record and replay the results of
+  effectful builtins.
 - `--prune-cache` removes cache entries whose source file no longer exists, then exits.
 - `--semantic-warnings` enables semantic analysis diagnostics prior to execution.
 - `--vm-trace-head=<N>` traces the first `N` VM instructions (the same toggle as
@@ -48,10 +66,10 @@ requires an argument` and exits with status `2`, mirroring Bash's behaviour.
 
 When `exsh` starts with a controlling TTY it first looks for `~/.exshrc`. If the
 file exists it is executed with caching disabled; requesting `exit` inside the
-file terminates the shell before the interactive loop begins.【F:src/shell/main.c†L178-L241】
+file terminates the shell before the interactive loop begins.
 Job control is initialised after the RC hook runs. The runtime only enables job
 control when `exsh` owns the terminal; otherwise foreground/background helpers
-degrade gracefully.【F:src/shell/main.c†L2413-L2420】【F:src/backend_ast/shell.c†L404-L485】【F:src/backend_ast/shell.c†L3729-L3731】
+degrade gracefully.
 
 ### Prompt customisation
 
@@ -59,7 +77,7 @@ degrade gracefully.【F:src/shell/main.c†L2413-L2420】【F:src/backend_ast/sh
 sequences are expanded, including time specifiers (`\t`, `\T`, `\@`, `\A`,
 `\d`, `\D`), working-directory markers (`\w`, `\W`), user and host tokens
 (`\u`, `\h`, `\H`), alert/escape characters, and octal/hex escapes. If `PS1`
-is unset, the shell defaults to `exsh$ `.【F:src/shell/main.c†L354-L557】
+is unset, the shell defaults to `exsh$ `.
 
 ### Line editing, search, and completion
 
@@ -70,7 +88,7 @@ commands (`Ctrl-U`, `Ctrl-K`, `Ctrl-W`, `Ctrl-Y`) manipulate the kill buffer,
 while `Ctrl-L` repaints the screen. Incremental reverse search (`Ctrl-R`) and
 `Alt-.` style last-argument insertion reuse the recorded history list. Tab
 completion expands the current word via pathname globbing and prints ambiguous
-matches in the familiar column layout.【F:src/shell/main.c†L1562-L1760】【F:src/shell/main.c†L2089-L2165】【F:src/shell/main.c†L1120-L1284】
+matches in the familiar column layout.
 
 ### History handling
 
@@ -78,14 +96,14 @@ The interactive loop performs history expansion before executing a command and
 echoes the expanded text when appropriate. All non-empty lines are recorded so
 subsequent sessions can navigate, search, and reinsert previous commands. Tilde
 expansion runs after history resolution so `!$` and friends can still be joined
-with home-directory shortcuts.【F:src/shell/main.c†L2295-L2335】【F:src/backend_ast/shell.c†L3733-L3800】【F:src/backend_ast/shell.c†L3865-L3923】
+with home-directory shortcuts.
 
 History persistence is opt-in. Set `HISTFILE` (for example to
 `$HOME/.exsh_history`) to load existing entries at startup and append each new
 interactive line. `HISTSIZE` limits the in-memory list, and `HISTFILESIZE`
 prunes the on-disk history to the last N entries (both default to 1000/2000
 when unset). Writes use append mode to avoid clobbering other tabs; trimming
-only rewrites the tail of the file when limits are exceeded.【F:src/shell/main.c†L3636-L3640】【F:src/backend_ast/shell/shell_word_expansion.inc†L196-L289】
+only rewrites the tail of the file when limits are exceeded.
 
 ## Bytecode caching
 
@@ -142,9 +160,9 @@ the file to your home directory (or use it as a reference when building your
 own) to get a sensible default environment immediately.
 ## Builtins and interaction with the VM
 
-exsh reuses the shared builtin registry defined in `backend_ast/builtin.c` and
+exsh reuses the shared builtin registry defined in pscal-core's `src/backend_ast/builtin.c` and
 extends it with orchestration helpers implemented in
-`backend_ast/shell.c`. The following categories are available out of the box:
+pscal-core's `src/backend_ast/shell.c`. The following categories are available out of the box:
 
 - What a script without PSCAL extensions gets is meant to be what bash does, down
   to the status and the words a command sees: quoting, all of `${...}`, arithmetic,
@@ -205,7 +223,7 @@ extends it with orchestration helpers implemented in
   describing available commands. The directory-stack helpers (`dirs`, `pushd`,
   `popd`) mirror Bash: they maintain `$PWD`, print the stack after each
   mutation, and reject unsupported flag combinations so parity tests stay
-  precise.【F:src/backend_ast/shell/shell_builtins.inc†L2495-L2627】【F:Tests/exsh/tests/bash_parity_directory_stack.exsh†L1-L32】
+  precise.
 - Pipeline helpers (`__shell_exec`, `__shell_exec_body`, `__shell_pipeline`,
   `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`).
   A subshell, and any compound command that is a pipeline stage or in the
@@ -230,7 +248,7 @@ extends it with orchestration helpers implemented in
   groups, optional SQLite/SDL bindings) via `registerAllBuiltins()`.
 - Command-dispatch diagnostics such as `hash` and `enable` let
   scripts inspect the cached PATH table or enumerate disabled builtins without
-  leaving the shell.【F:src/backend_ast/shell/shell_builtins.inc†L7243-L7310】
+  leaving the shell.
 
 The `builtin` shell command bridges these catalogs into scripts. Invoke it with
 the VM builtin name followed by any arguments. Values are treated as strings by
@@ -249,7 +267,7 @@ Job control follows Bash's conventions. `jobs` collates the active table,
 `disown` removes entries without killing them, `fg`/`bg` resume stopped
 pipelines, and `wait`/`kill` honour `%`-style specifiers while normalising
 signal names and integers. All helpers consult the shared job ledger so output
-stays stable when pipelines fork or launch nested processes.【F:src/backend_ast/shell/shell_builtins.inc†L7949-L8119】
+stays stable when pipelines fork or launch nested processes.
 With job control off, in a script, a subshell or a shell with no terminal, a command stays
 in the shell's process group, as under bash. So the terminal's keys reach the script's shell
 and its command together, `kill 0` reaches the whole script, and `kill -- -$!` says no such
@@ -267,29 +285,29 @@ prompt shows it stopped.
 
 `shellRunSource` registers the full PSCAL builtin catalog before compiling a
 script, so every shell run has access to the same VM services as the Pascal and
-C-like front ends.【F:src/shell/runner.c†L53-L105】 Shell-specific helpers are
+C-like front ends. Shell-specific helpers are
 compiled into the runtime and exposed through builtin handlers such as `cd`,
 `jobs`, `fg`, and `bg` for job control, along with `builtin` for invoking VM
-routines directly.【F:src/backend_ast/shell.c†L5985-L6767】
+routines directly.
 
 The `builtin` command accepts the VM builtin name followed by arguments. Prefix
 tokens with `int:`, `float:`/`double:`/`real:`, `bool:`, `str:`/`raw:`, or
 `nil`/`nil:` to coerce shell words into the expected VM type; otherwise values
 are passed as strings. Return values are printed automatically when the
-underlying builtin reports success.【F:src/backend_ast/shell.c†L3462-L3561】【F:src/backend_ast/shell.c†L6767-L6805】
+underlying builtin reports success.
 
 Extended builtin groups are linked at build time. You can inspect the compiled
 inventory by running `exsh --dump-ext-builtins`, which produces the same
-category/group/function listing used by other front ends.【F:src/shell/main.c†L2351-L2387】
+category/group/function listing used by other front ends.
 Available categories include math, system, SQLite, graphics, yyjson, and other
-optional modules controlled by the `-DENABLE_EXT_BUILTIN_*` CMake flags.【F:Docs/extended_builtins.md†L15-L44】
+optional modules controlled by the `-DENABLE_EXT_BUILTIN_*` CMake flags.
 
 EXIT traps now run with a clean execution context. The runtime snapshots exit
 and loop flags before invoking the trap body, merges any new requests after it
 finishes, and only escalates deferred `set -e` failures once conditional guards
 have had a chance to handle them. This keeps `&&`, `||`, and `if` short-circuits
 behaving like Bash while preserving pending exits when the trap requests an
-override.【F:src/backend_ast/shell/shell_runtime_state.inc†L1667-L1779】
+override.
 An EXIT trap sees the redirections around the `exit` that ended the script, as
 under Bash, except those opened inside the text of an `eval`, a sourced file or
 a trap, which are undone first. A `return` in a trap's text ends the function or
@@ -328,7 +346,7 @@ pool. Pass either the builtin name or numeric id followed by any arguments; the
 call returns a thread handle. Pair it with `WaitForThread` to block until the
 worker finishes and surface its status through `EXSH_LAST_STATUS`, or call
 `ThreadGetResult(handle, true)` to read and immediately clear any cached
-payload/status pair so the slot can be reused.【F:Examples/exsh/threading_demo†L1-L30】
+payload/status pair so the slot can be reused.
 
 `ThreadPoolSubmit` exposes the same interface but marks the call as
 submit-only so interactive scripts can continue processing foreground commands.
@@ -336,7 +354,7 @@ Use `ThreadSetName` to attach descriptive labels to workers and
 `ThreadLookup("label")` to map those names back to handles from other parts of
 the script. `ThreadPause`, `ThreadResume`, and `ThreadCancel` expose cooperative
 control over long-running assignments, while `ThreadStats` produces a JSON-ready
-snapshot of pool usage for dashboards and logs.【F:src/backend_ast/builtin.c†L4930-L5794】
+snapshot of pool usage for dashboards and logs.
 
 The bundled examples demonstrate these helpers in practice:
 

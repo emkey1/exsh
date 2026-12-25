@@ -1,8 +1,9 @@
 # exsh
 
-**exsh** is the **PSCAL** shell front end: an interactive and scripting
-POSIX-ish shell that parses shell source into the shared PSCAL AST, which the
-shared bytecode compiler lowers and the PSCAL VM runs.
+**exsh** is the **PSCAL** shell front end: an interactive and scripting shell
+meant to run bash scripts unchanged. It parses shell source into the shared
+PSCAL AST, which the shared bytecode compiler lowers and the PSCAL VM runs, and
+its `builtin` command reaches the whole PSCAL builtin catalog.
 
 exsh carries no VM or code generator of its own — it builds against
 [`pscal-core`](https://github.com/emkey1/pscal-core), pulled in automatically via
@@ -28,6 +29,37 @@ A plain configure gives `RelWithDebInfo` (`-O2 -g`). Pass
 `-DCMAKE_BUILD_TYPE=Debug` for a debugger or a sanitizer, or `Release` for `-O3`
 with no debug info. A build directory keeps the type it was first configured
 with.
+
+## Running scripts
+
+```sh
+exsh script.sh args...                # compile (cached) and run
+exsh --native script.sh               # translate to C, compile, run that
+exsh --bundle script.sh -o tool       # one executable, the bytecode and text inside
+exsh --build script.sh -o tool        # one executable, the C translation inside
+exsh --deny proc script.sh            # builtins only: starting a program is refused
+```
+
+- `--no-cache` compiles fresh and neither reads nor writes the bytecode cache
+  (`~/.pscal/bc_cache`); `--prune-cache` removes entries whose source is gone.
+- `--native` translates the script to C, compiles it with the system C
+  compiler and runs that, cached in `~/.pscal/native_cache`; if a step fails it
+  runs in the VM. It needs the VM's headers, which the umbrella build of
+  [PSCAL](https://github.com/emkey1/pscal) provides; a build of this
+  repository alone runs the script in the VM. It applies to the script or the
+  `-c` text, not to each interactive line. A shell script spends most of its
+  time in the programs it starts, so expect less from it than in the other
+  languages.
+- `--bundle` writes a copy of `exsh` with the compiled script and its text
+  appended; `--build` also puts in the C translation. See
+  [bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
+- `--deny LIST` refuses builtins of these effect classes: `io`, `net`,
+  `proc`, `clock`, `random`, `ext`, `sys`, `all`. With `proc` the shell's own
+  commands, functions, control flow and `$(...)` still run, and starting a
+  program ends with status 126. `--fx-record FILE` and `--fx-replay FILE`
+  record and replay the results of effectful builtins.
+- `--dump-ast-json`, `--dump-bytecode`, `--dump-bytecode-only` and
+  `--vm-trace-head=N` show the tree, the bytecode or the first N instructions.
 
 ## Versions
 
