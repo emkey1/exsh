@@ -3,9 +3,8 @@ set -e
 
 # Drives a CLike example program (hello) from a sibling component that a
 # standalone exsh clone does not ship. Self-skip (exit 77 = skip) when the
-# example program is absent beside this checkout; the harness treats 77 as a
-# skip.
-if [ ! -f ../clike/examples/base/hello ]; then
+# example program or clike itself is absent; the harness treats 77 as a skip.
+if [ ! -f ../clike/examples/base/hello ] || ! clike -v > /dev/null 2>&1; then
     echo "pipeline-bg-tool-redirect:start"
     echo "pipeline-bg-tool-redirect:file-missing"
     echo "pipeline-bg-tool-redirect:end"

@@ -2,6 +2,12 @@
 # On iOS cd moves the vproc's directory, not the process's, and a program's imports used the
 # process's, with no error. The directory this starts in is the process's, and it has its own
 # copy of each name, as a and b do, so the output tells which copy each run compiled.
+
+# A standalone exsh clone has no frontends beside it (exit 77 = skip).
+for f in clike rea aether pascal; do
+  $f -v > /dev/null 2>&1 || exit 77
+done
+
 echo "imports-follow-cd:start"
 d="${TMPDIR:-/tmp}/exsh_imports_cd.$$"
 n="exsh_imcd_$$"
