@@ -2716,6 +2716,15 @@
             "expected_stdout": "in the file\nsourced=1\nbig=yes"
         },
         {
+            "id": "procsub_wait",
+            "name": "wait with a >(cmd) still open",
+            "category": "parity",
+            "description": "bash 5.1 and 5.2 wait for it for ever, so this has an answer of its own.",
+            "script": "Tests/exsh/tests/procsub_wait.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "waited 0"
+        },
+        {
             "id": "bundle_script",
             "name": "exsh --bundle writes a script as one executable",
             "category": "runtime",

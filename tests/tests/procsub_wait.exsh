@@ -1,0 +1,6 @@
+# wait is for jobs, not for a >(cmd) that a descriptor of the script keeps going (bash 5.1 and 5.2 hang here).
+exec 7> >(cat > /dev/null)
+echo job >&7 &
+wait
+echo "waited $?"
+exec 7>&-
