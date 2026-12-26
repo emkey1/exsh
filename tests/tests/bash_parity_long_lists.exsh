@@ -1,0 +1,48 @@
+# Lists of more than 255 words. A call takes 255 arguments, and the count of a longer list used to
+# wrap round: `echo` with 254 words ran one of them as a command.
+T=${TMPDIR:-/tmp}/exsh-long_lists.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+sum() { tr ' ' '\n' | awk '{ h = (h * 31 + substr($0, 2)) % 1000003 } END { print h, NR }'; }
+words() { local i out=; for ((i = 0; i < $2; i++)); do out="$out $1$i"; done; echo "${out# }"; }
+
+for n in 253 254 255 256 300 5000; do
+    W=$(words w $n); last=w$((n-1))
+    echo "== $n"
+    eval "echo $W" | sum
+    eval "/usr/bin/env printf '%s\\n' $W" | sum
+    eval "set -- $W"; echo "$# $1 ${!#}"
+    f() { echo "$# $1 ${!#}"; }; eval "f $W"
+    eval "c=0; for x in $W; do c=\$((c+1)); done; echo \$c \$x"
+    P=$(words p $n | tr ' ' '|')
+    eval "case p$((n-1)) in $P) echo yes;; *) echo no;; esac"
+    eval "case q in $P) echo yes;; *) echo no;; esac"
+    eval "a=($W); echo \${#a[@]} \${a[$((n-1))]}"
+    A=; for ((i = 0; i < n; i++)); do A="$A v$i=$i"; done
+    eval "$A; echo \$v0 \$v$((n-1))"
+    eval "$A env" | grep -c '^v[0-9]*='
+    eval "echo \$(echo $W)" | sum
+    eval "{ echo $W; } | cat" | sum
+    eval "while :; do break; set -- $W; done; echo \$#"
+    eval "if ! f $W; then echo no; fi"
+done
+
+# As many redirections, on a command and on a group. Each file stays open until its command ends.
+ulimit -n 1024
+R=$(words '>r' 300)
+eval "echo hi $R"; echo r* | wc -w | tr -d ' '; cat r299; rm -f r*
+eval "{ echo group; } $R"; echo r* | wc -w | tr -d ' '; cat r299; rm -f r*
+eval "for x in 1 2; do echo \$x; done $R"; echo r* | wc -w | tr -d ' '; cat r299; rm -f r*
+eval "echo $(words w 300) $R"; echo r* | wc -w | tr -d ' '; sum < r299
+
+# A trap that runs while a list is on its way has a list of its own.
+W=$(words w 300); P=$(words p 300 | tr ' ' '|')
+f() { [ $# = 300 ] && [ "${!#}" = w299 ] || echo "wrong: $#"; }
+trap "case x in $P) echo no;; *) ((t++));; esac" DEBUG
+eval "echo $W" | sum
+trap - DEBUG
+[ "$t" -gt 0 ] && echo trapped
+trap "g $W x; ((u++))" USR1
+g() { [ $# = 301 ] && [ "${!#}" = x ] || echo "wrong in the trap: $#"; }
+(for i in {1..60}; do kill -USR1 $$; done) &
+eval "for i in {1..60}; do f $W; done"
+wait; wait
+[ "$u" -gt 0 ] && echo interrupted

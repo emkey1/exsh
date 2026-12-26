@@ -2631,6 +2631,82 @@
             "expect": "match_bash"
         },
         {
+            "id": "bash_parity_loop_conditions",
+            "name": "Loop conditions and bodies of one command match bash",
+            "category": "control",
+            "description": "[ ], test, (( )), true, false and : as a loop's condition or body, with and without !, with words that expand, redirections, and a function of that name. while ! [ ... ] used to ignore the !.",
+            "script": "Tests/exsh/tests/bash_parity_loop_conditions.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_loop_errexit",
+            "name": "set -e, traps and tracing see a loop's own commands",
+            "category": "control",
+            "description": "What set -e, set -u, ERR and DEBUG traps, set -x and an error's line number make of the commands a loop takes a shortcut for.",
+            "script": "Tests/exsh/tests/bash_parity_loop_errexit.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_native_errexit",
+            "name": "set -e and ERR traps with --native",
+            "category": "control",
+            "description": "A script translated to C stops at a failed command, runs its ERR trap and leaves loops where the VM and bash do. Its failures went unseen.",
+            "script": "Tests/exsh/tests/bash_parity_native_errexit.exsh",
+            "expect": "match_bash",
+            "exsh_args": [
+                "--native"
+            ]
+        },
+        {
+            "id": "bash_parity_long_lists",
+            "name": "Lists of more than 255 words arrive whole",
+            "category": "expansion",
+            "description": "Commands, set --, function calls, for, case patterns, arrays, assignments and redirections with 253 to 5,000 words, and a trap that runs meanwhile. A list of 254 words used to run one of them as a command.",
+            "script": "Tests/exsh/tests/bash_parity_long_lists.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_substitution_file",
+            "name": "$(<file) is what the file holds",
+            "category": "expansion",
+            "description": "Every way to write it, a file that is missing, empty, a directory or 300 KB, and the forms next to it that print nothing. It used to be empty.",
+            "script": "Tests/exsh/tests/bash_parity_substitution_file.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "substitution_file_job",
+            "name": "<(<file) and $(! <file) read the file",
+            "category": "expansion",
+            "description": "What versions of bash don't agree on: both read the file as in 5.2, only descriptor 0 counts, and a FIFO is read whole.",
+            "script": "Tests/exsh/tests/substitution_file_job.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "line1\nline2\nline1\nline2\n[line1]\n[line2]\na\n[]\n[line1\nline2]\n[fifo]"
+        },
+        {
+            "id": "bash_parity_redirect_targets",
+            "name": "A redirection's word expands to one name",
+            "category": "redirection",
+            "description": "Patterns, braces, arrays and split words after < and >, what is ambiguous, and the script name and line on a redirection that fails.",
+            "script": "Tests/exsh/tests/bash_parity_redirect_targets.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_pipestatus_not",
+            "name": "PIPESTATUS under ! and after (( )) and [[ ]]",
+            "category": "control",
+            "description": "! turns $? round and leaves PIPESTATUS as the command left it, and ! command x is turned round once.",
+            "script": "Tests/exsh/tests/bash_parity_pipestatus_not.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_trap_debug_function",
+            "name": "A DEBUG trap set in a function runs there",
+            "category": "functions",
+            "description": "The caller's DEBUG trap stops at a function, one set inside runs inside, and LINENO in it is the command's line.",
+            "script": "Tests/exsh/tests/bash_parity_trap_debug_function.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "procsub_source",
             "name": "A file sourced from <(cmd)",
             "category": "parity",
@@ -2647,6 +2723,24 @@
             "script": "Tests/exsh/tests/bundle_script.exsh",
             "expect": "runtime_ok",
             "expected_stdout": "same output\nargc 2\narg [one]\narg [two words]\nhello one\nupper SUB\nstatus 7\ndamaged status 1\ndamaged refused\nno script status 2"
+        },
+        {
+            "id": "command_v_applets_ios",
+            "name": "command -v, type and which know every tool of the app",
+            "category": "ios",
+            "description": "Each tool smallclue-help lists is found by all three. They asked a shorter list, which lacked mkdir, tar and awk among 46.",
+            "script": "Tests/exsh/tests/command_v_applets_ios.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "mkdir is a smallclue applet\necho is a shell builtin\npwd is a shell builtin\nmkdir\ntar\n1\nf"
+        },
+        {
+            "id": "compiler_dump_ios",
+            "name": "A compiler's dump ends the compiler alone",
+            "category": "ios",
+            "description": "pascal, clike and rea with --dump-bytecode-only, inside the shell's own process in the app. Rea ended that process.",
+            "script": "Tests/exsh/tests/compiler_dump_ios.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "pascal 0 1\nclike 0 1\nrea 0 1\nthe shell goes on"
         }
     ]
 }

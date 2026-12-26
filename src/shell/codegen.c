@@ -12,6 +12,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Something in the text being compiled has no bytecode. The script does not run then: with a word
+ * or a command missing it would do something else than it says. */
+static PSCAL_THREAD_LOCAL bool gCodegenFailed = false;
+
 static void encodeHexDigits(size_t value, size_t width, char *out) {
     static const char digits[] = "0123456789ABCDEF";
     if (!out) {
@@ -112,6 +116,7 @@ static int addBuiltinNameConstant(BytecodeChunk *chunk,
 static void emitConstantOperand(BytecodeChunk *chunk, int constant_index, int line) {
     if (constant_index < 0) {
         fprintf(stderr, "shell codegen error: negative constant index.\n");
+        gCodegenFailed = true;
         return;
     }
     if (constant_index <= 0xFF) {
@@ -124,10 +129,16 @@ static void emitConstantOperand(BytecodeChunk *chunk, int constant_index, int li
         emitShort(chunk, (uint16_t)constant_index, line);
         return;
     }
-    fprintf(stderr, "shell codegen error: constant table overflow (%d).\n", constant_index);
+    if (!gCodegenFailed) {
+        fprintf(stderr, "exsh: line %d: too many different words for one script (the limit is 65536)\n", line);
+    }
+    gCodegenFailed = true;
 }
 
 static void emitPushString(BytecodeChunk *chunk, const char *value, int line) {
+    if (gCodegenFailed) {
+        return;
+    }
     int idx = addStringConstant(chunk, value);
     emitConstantOperand(chunk, idx, line);
 }
@@ -207,50 +218,6 @@ static void emitPushWord(BytecodeChunk *chunk, const ShellWord *word, int line) 
     free(encoded);
 }
 
-#define LOOP_COND_KIND_NONE   0
-#define LOOP_COND_KIND_TEST   1
-#define LOOP_COND_KIND_BRACKET 2
-#define LOOP_COND_KIND_COLON  3
-#define LOOP_COND_KIND_TRUE   4
-#define LOOP_COND_KIND_FALSE  5
-#define LOOP_COND_KIND_ARITH  6
-
-typedef struct {
-    int kind;
-    char **encoded_words;
-    size_t word_count;
-    char *arith_expression;
-} LoopConditionSpec;
-
-static void initLoopConditionSpec(LoopConditionSpec *spec) {
-    if (!spec) {
-        return;
-    }
-    spec->kind = LOOP_COND_KIND_NONE;
-    spec->encoded_words = NULL;
-    spec->word_count = 0;
-    spec->arith_expression = NULL;
-}
-
-static void freeLoopConditionSpec(LoopConditionSpec *spec) {
-    if (!spec) {
-        return;
-    }
-    if (spec->encoded_words) {
-        for (size_t i = 0; i < spec->word_count; ++i) {
-            free(spec->encoded_words[i]);
-        }
-        free(spec->encoded_words);
-    }
-    spec->encoded_words = NULL;
-    spec->word_count = 0;
-    if (spec->arith_expression) {
-        free(spec->arith_expression);
-        spec->arith_expression = NULL;
-    }
-    spec->kind = LOOP_COND_KIND_NONE;
-}
-
 static bool wordIsLiteralCommand(const ShellWord *word) {
     if (!word || !word->text) {
         return false;
@@ -264,431 +231,72 @@ static bool wordIsLiteralCommand(const ShellWord *word) {
     return true;
 }
 
-static bool gatherLoopConditionSpec(const ShellLoop *loop, LoopConditionSpec *out_spec) {
-    if (!loop || !out_spec) {
-        return false;
-    }
-    initLoopConditionSpec(out_spec);
-    if (loop->is_for || loop->is_cstyle_for) {
-        return false;
-    }
-    const ShellCommand *cond = loop->condition;
-    if (!cond) {
-        return false;
-    }
-    if (cond->type == SHELL_COMMAND_PIPELINE && cond->data.pipeline && cond->data.pipeline->command_count == 1) {
-        const ShellPipeline *pipeline = cond->data.pipeline;
-        if (pipeline && pipeline->commands && pipeline->commands[0]) {
-            cond = pipeline->commands[0];
-        }
-    }
-    if (cond->exec.runs_in_background) {
-        return false;
-    }
-    if (cond->type == SHELL_COMMAND_SIMPLE) {
-        const ShellWordArray *words = &cond->data.simple.words;
-        if (cond->redirections.count > 0 || words->count == 0) {
-            return false;
-        }
-        const ShellWord *first = words->items[0];
-        if (!wordIsLiteralCommand(first)) {
-            return false;
-        }
-        const char *cmd = first->text ? first->text : "";
-        int kind = LOOP_COND_KIND_NONE;
-        if (strcmp(cmd, "test") == 0) {
-            if (words->count > 4) {
-                return false;
-            }
-            kind = LOOP_COND_KIND_TEST;
-        } else if (strcmp(cmd, "[") == 0) {
-            if (words->count < 2 || words->count > 5) {
-                return false;
-            }
-            const ShellWord *last = words->items[words->count - 1];
-            if (!last || !last->text || strcmp(last->text, "]") != 0) {
-                return false;
-            }
-            if (!wordIsLiteralCommand(last)) {
-                return false;
-            }
-            kind = LOOP_COND_KIND_BRACKET;
-        } else if (strcmp(cmd, ":") == 0) {
-            if (words->count != 1) {
-                return false;
-            }
-            kind = LOOP_COND_KIND_COLON;
-        } else if (strcmp(cmd, "true") == 0) {
-            if (words->count != 1) {
-                return false;
-            }
-            kind = LOOP_COND_KIND_TRUE;
-        } else if (strcmp(cmd, "false") == 0) {
-            if (words->count != 1) {
-                return false;
-            }
-            kind = LOOP_COND_KIND_FALSE;
-        } else {
-            return false;
-        }
-        if (kind == LOOP_COND_KIND_TEST || kind == LOOP_COND_KIND_BRACKET) {
-            for (size_t i = 1; i < words->count; ++i) {
-                const ShellWord *word = words->items[i];
-                if (!word || !word->text) {
-                    continue;
-                }
-                if (strcmp(word->text, "-a") == 0 || strcmp(word->text, "-o") == 0) {
-                    return false;
-                }
-            }
-            char **encoded = (char **)calloc(words->count, sizeof(char *));
-            if (!encoded) {
-                return false;
-            }
-            for (size_t i = 0; i < words->count; ++i) {
-                encoded[i] = encodeWord(words->items[i]);
-                if (!encoded[i]) {
-                    for (size_t j = 0; j < i; ++j) {
-                        free(encoded[j]);
-                    }
-                    free(encoded);
-                    return false;
-                }
-            }
-            out_spec->encoded_words = encoded;
-            out_spec->word_count = words->count;
-        }
-        out_spec->kind = kind;
-        return true;
-    } else if (cond->type == SHELL_COMMAND_ARITHMETIC) {
-        const char *expr = cond->data.arithmetic.expression ? cond->data.arithmetic.expression : "";
-        if (cond->redirections.count > 0) {
-            return false;
-        }
-        out_spec->arith_expression = strdup(expr);
-        if (!out_spec->arith_expression) {
-            return false;
-        }
-        out_spec->kind = LOOP_COND_KIND_ARITH;
-        return true;
-    }
-    return false;
-}
-
+/* A command a loop runs itself, without the calls that any other takes: its condition, or a body that
+ * is this one command. The numbers are the runtime's ShellLoopCommandKind. */
 typedef enum {
-    LOOP_BODY_KIND_NONE = 0,
-    LOOP_BODY_KIND_COLON,
-    LOOP_BODY_KIND_TRUE,
-    LOOP_BODY_KIND_FALSE,
-    LOOP_BODY_KIND_TEST,
-    LOOP_BODY_KIND_BRACKET,
-    LOOP_BODY_KIND_ARITH,
-    LOOP_BODY_KIND_TEST_ARITH,
-    LOOP_BODY_KIND_BRACKET_ARITH
-} LoopBodyKind;
+    LOOP_COMMAND_NONE = 0,
+    LOOP_COMMAND_COLON,
+    LOOP_COMMAND_TRUE,
+    LOOP_COMMAND_FALSE,
+    LOOP_COMMAND_TEST,
+    LOOP_COMMAND_BRACKET,
+    LOOP_COMMAND_ARITH
+} LoopCommandKind;
 
 typedef struct {
-    LoopBodyKind kind;
-    char **test_words;
-    size_t test_word_count;
-    char *arith_expression;
-} LoopBodySpec;
+    LoopCommandKind kind;
+    const ShellCommand *command;
+    size_t word_count; /* what the loop is given of it */
+} LoopCommand;
 
-static void initLoopBodySpec(LoopBodySpec *spec) {
-    if (!spec) {
-        return;
+static LoopCommandKind loopCommandKind(const ShellCommand *command) {
+    if (command->exec.runs_in_background || command->exec.is_async_parent || command->redirections.count > 0) {
+        return LOOP_COMMAND_NONE;
     }
-    spec->kind = LOOP_BODY_KIND_NONE;
-    spec->test_words = NULL;
-    spec->test_word_count = 0;
-    spec->arith_expression = NULL;
+    if (command->type == SHELL_COMMAND_ARITHMETIC) {
+        return LOOP_COMMAND_ARITH;
+    }
+    const ShellWordArray *words = &command->data.simple.words;
+    if (command->type != SHELL_COMMAND_SIMPLE || words->count == 0 || !wordIsLiteralCommand(words->items[0])) {
+        return LOOP_COMMAND_NONE;
+    }
+    const char *name = words->items[0]->text;
+    if (strcmp(name, "test") == 0) {
+        return LOOP_COMMAND_TEST;
+    }
+    if (strcmp(name, "[") == 0) {
+        const ShellWord *last = words->items[words->count - 1];
+        return words->count > 1 && wordIsLiteralCommand(last) && strcmp(last->text, "]") == 0 ? LOOP_COMMAND_BRACKET
+                                                                                              : LOOP_COMMAND_NONE;
+    }
+    /* `: ${x:=1}` does something, by its words. */
+    if (words->count > 1) {
+        return LOOP_COMMAND_NONE;
+    }
+    return strcmp(name, ":") == 0       ? LOOP_COMMAND_COLON
+           : strcmp(name, "true") == 0  ? LOOP_COMMAND_TRUE
+           : strcmp(name, "false") == 0 ? LOOP_COMMAND_FALSE
+                                        : LOOP_COMMAND_NONE;
 }
 
-static void freeLoopBodySpec(LoopBodySpec *spec) {
-    if (!spec) {
-        return;
-    }
-    if (spec->test_words) {
-        for (size_t i = 0; i < spec->test_word_count; ++i) {
-            free(spec->test_words[i]);
+static LoopCommand loopCommand(const ShellCommand *command) {
+    LoopCommand result = {LOOP_COMMAND_NONE, command, 0};
+    if (command && command->type == SHELL_COMMAND_PIPELINE && command->data.pipeline) {
+        /* Under `!` or `time` it is more than the one command. */
+        const ShellPipeline *pipeline = command->data.pipeline;
+        if (command->exec.runs_in_background || command->exec.is_async_parent || pipeline->command_count != 1 ||
+            pipeline->negated || pipeline->timed) {
+            return result;
         }
-        free(spec->test_words);
-        spec->test_words = NULL;
+        result.command = pipeline->commands[0];
     }
-    spec->test_word_count = 0;
-    if (spec->arith_expression) {
-        free(spec->arith_expression);
-        spec->arith_expression = NULL;
+    if (result.command) {
+        result.kind = loopCommandKind(result.command);
     }
-    spec->kind = LOOP_BODY_KIND_NONE;
-}
-
-typedef enum {
-    BODY_CMD_NONE = 0,
-    BODY_CMD_COLON,
-    BODY_CMD_TRUE,
-    BODY_CMD_FALSE,
-    BODY_CMD_TEST,
-    BODY_CMD_BRACKET,
-    BODY_CMD_ARITH,
-    BODY_CMD_OTHER
-} BodyCommandType;
-
-static const ShellCommand *unwrapPipelineCommand(const ShellCommand *cmd) {
-    if (!cmd || cmd->type != SHELL_COMMAND_PIPELINE || !cmd->data.pipeline) {
-        return cmd;
+    if (result.kind != LOOP_COMMAND_NONE) {
+        result.word_count = result.kind == LOOP_COMMAND_ARITH ? 1 : result.command->data.simple.words.count;
     }
-    const ShellPipeline *pipeline = cmd->data.pipeline;
-    if (!pipeline || pipeline->command_count != 1 || !pipeline->commands || !pipeline->commands[0]) {
-        return cmd;
-    }
-    return pipeline->commands[0];
-}
-
-static bool captureArithmeticExpression(const ShellCommand *cmd, LoopBodySpec *spec) {
-    if (!cmd || cmd->type != SHELL_COMMAND_ARITHMETIC || !spec) {
-        return false;
-    }
-    const char *expr = cmd->data.arithmetic.expression ? cmd->data.arithmetic.expression : "";
-    spec->arith_expression = strdup(expr);
-    if (!spec->arith_expression) {
-        return false;
-    }
-    return true;
-}
-
-static bool captureTestWords(const ShellCommand *cmd, LoopBodySpec *spec) {
-    if (!cmd || cmd->type != SHELL_COMMAND_SIMPLE || !spec) {
-        return false;
-    }
-    const ShellWordArray *words = &cmd->data.simple.words;
-    size_t count = words->count;
-    if (count == 0) {
-        return false;
-    }
-    char **encoded = (char **)calloc(count, sizeof(char *));
-    if (!encoded) {
-        return false;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        encoded[i] = encodeWord(words->items[i]);
-        if (!encoded[i]) {
-            for (size_t j = 0; j < i; ++j) {
-                free(encoded[j]);
-            }
-            free(encoded);
-            return false;
-        }
-    }
-    spec->test_words = encoded;
-    spec->test_word_count = count;
-    return true;
-}
-
-static BodyCommandType classifyBodyCommand(const ShellCommand *cmd) {
-    if (!cmd) {
-        return BODY_CMD_NONE;
-    }
-    if (cmd->exec.runs_in_background || cmd->exec.is_async_parent) {
-        return BODY_CMD_OTHER;
-    }
-    switch (cmd->type) {
-        case SHELL_COMMAND_SIMPLE: {
-            const ShellWordArray *words = &cmd->data.simple.words;
-            const ShellRedirectionArray *redirs = &cmd->redirections;
-            if (redirs->count > 0) {
-                return BODY_CMD_OTHER;
-            }
-            if (words->count == 0) {
-                return BODY_CMD_NONE;
-            }
-            const ShellWord *first = words->items[0];
-            if (!wordIsLiteralCommand(first) || !first->text) {
-                return BODY_CMD_OTHER;
-            }
-            const char *text = first->text;
-            if (strcmp(text, ":") == 0) {
-                return BODY_CMD_COLON;
-            }
-            if (strcmp(text, "true") == 0) {
-                return BODY_CMD_TRUE;
-            }
-            if (strcmp(text, "false") == 0) {
-                return BODY_CMD_FALSE;
-            }
-            if (strcmp(text, "test") == 0) {
-                return BODY_CMD_TEST;
-            }
-            if (strcmp(text, "[") == 0) {
-                if (words->count < 2) {
-                    return BODY_CMD_OTHER;
-                }
-                const ShellWord *last = words->items[words->count - 1];
-                if (!last || !last->text || strcmp(last->text, "]") != 0 || !wordIsLiteralCommand(last)) {
-                    return BODY_CMD_OTHER;
-                }
-                return BODY_CMD_BRACKET;
-            }
-            return BODY_CMD_OTHER;
-        }
-        case SHELL_COMMAND_ARITHMETIC: {
-            const ShellRedirectionArray *redirs = &cmd->redirections;
-            if (redirs->count > 0) {
-                return BODY_CMD_OTHER;
-            }
-            return BODY_CMD_ARITH;
-        }
-        default:
-            return BODY_CMD_OTHER;
-    }
-}
-
-static bool populateSingleBodySpec(BodyCommandType type, const ShellCommand *cmd, LoopBodySpec *spec) {
-    switch (type) {
-        case BODY_CMD_COLON:
-            spec->kind = LOOP_BODY_KIND_COLON;
-            return true;
-        case BODY_CMD_TRUE:
-            spec->kind = LOOP_BODY_KIND_TRUE;
-            return true;
-        case BODY_CMD_FALSE:
-            spec->kind = LOOP_BODY_KIND_FALSE;
-            return true;
-        case BODY_CMD_TEST:
-            if (!captureTestWords(cmd, spec)) {
-                return false;
-            }
-            spec->kind = LOOP_BODY_KIND_TEST;
-            return true;
-        case BODY_CMD_BRACKET:
-            if (!captureTestWords(cmd, spec)) {
-                return false;
-            }
-            spec->kind = LOOP_BODY_KIND_BRACKET;
-            return true;
-        case BODY_CMD_ARITH:
-            if (!captureArithmeticExpression(cmd, spec)) {
-                return false;
-            }
-            spec->kind = LOOP_BODY_KIND_ARITH;
-            return true;
-        case BODY_CMD_NONE:
-            spec->kind = LOOP_BODY_KIND_COLON;
-            return true;
-        default:
-            return false;
-    }
-}
-
-static bool gatherLoopBodySpec(const ShellLoop *loop, LoopBodySpec *out_spec) {
-    if (!loop || !out_spec) {
-        return false;
-    }
-    initLoopBodySpec(out_spec);
-
-    const ShellProgram *body = loop->body;
-    if (!body) {
-        out_spec->kind = LOOP_BODY_KIND_COLON;
-        return true;
-    }
-
-    typedef struct {
-        BodyCommandType type;
-        const ShellCommand *cmd;
-    } BodyComponent;
-
-    BodyComponent components[3];
-    size_t component_count = 0;
-
-    for (size_t i = 0; i < body->commands.count; ++i) {
-        const ShellCommand *candidate = body->commands.items[i];
-        if (!candidate) {
-            continue;
-        }
-        if (candidate->exec.runs_in_background || candidate->exec.is_async_parent) {
-            return false;
-        }
-        const ShellCommand *unwrapped = unwrapPipelineCommand(candidate);
-        BodyCommandType type = classifyBodyCommand(unwrapped);
-        if (type == BODY_CMD_NONE) {
-            continue;
-        }
-        if (type == BODY_CMD_OTHER) {
-            return false;
-        }
-        components[component_count].type = type;
-        components[component_count].cmd = unwrapped;
-        component_count++;
-        if (component_count > 2) {
-            return false;
-        }
-    }
-
-    if (component_count == 0) {
-        out_spec->kind = LOOP_BODY_KIND_COLON;
-        return true;
-    }
-
-    if (component_count == 1) {
-        if (!populateSingleBodySpec(components[0].type, components[0].cmd, out_spec)) {
-            freeLoopBodySpec(out_spec);
-            initLoopBodySpec(out_spec);
-            return false;
-        }
-        return true;
-    }
-
-    BodyCommandType firstType = components[0].type;
-    BodyCommandType secondType = components[1].type;
-
-    if (firstType == BODY_CMD_COLON || firstType == BODY_CMD_TRUE) {
-        bool ok = populateSingleBodySpec(secondType, components[1].cmd, out_spec);
-        if (!ok) {
-            freeLoopBodySpec(out_spec);
-            initLoopBodySpec(out_spec);
-        }
-        return ok;
-    }
-
-    if (firstType == BODY_CMD_ARITH && (secondType == BODY_CMD_COLON || secondType == BODY_CMD_TRUE)) {
-        bool ok = populateSingleBodySpec(firstType, components[0].cmd, out_spec);
-        if (!ok) {
-            freeLoopBodySpec(out_spec);
-            initLoopBodySpec(out_spec);
-        }
-        return ok;
-    }
-
-    if ((firstType == BODY_CMD_TEST || firstType == BODY_CMD_BRACKET) && secondType == BODY_CMD_ARITH) {
-        if (!captureTestWords(components[0].cmd, out_spec)) {
-            return false;
-        }
-        if (!captureArithmeticExpression(components[1].cmd, out_spec)) {
-            freeLoopBodySpec(out_spec);
-            initLoopBodySpec(out_spec);
-            return false;
-        }
-        out_spec->kind = (firstType == BODY_CMD_TEST) ? LOOP_BODY_KIND_TEST_ARITH : LOOP_BODY_KIND_BRACKET_ARITH;
-        return true;
-    }
-
-    if (firstType == BODY_CMD_ARITH && (secondType == BODY_CMD_COLON || secondType == BODY_CMD_TRUE)) {
-        bool ok = populateSingleBodySpec(firstType, components[0].cmd, out_spec);
-        if (!ok) {
-            freeLoopBodySpec(out_spec);
-            initLoopBodySpec(out_spec);
-        }
-        return ok;
-    }
-
-    if ((firstType == BODY_CMD_COLON || firstType == BODY_CMD_TRUE) && (secondType == BODY_CMD_COLON || secondType == BODY_CMD_TRUE)) {
-        out_spec->kind = LOOP_BODY_KIND_COLON;
-        return true;
-    }
-
-    freeLoopBodySpec(out_spec);
-    initLoopBodySpec(out_spec);
-    return false;
+    return result;
 }
 
 static void emitPushInt(BytecodeChunk *chunk, int value, int line) {
@@ -718,6 +326,79 @@ static void emitBuiltinProc(BytecodeChunk *chunk, const char *name, uint8_t arg_
     emitShort(chunk, (uint16_t)builtin_id, line);
     emitShort(chunk, (uint16_t)name_index, line);
     writeBytecodeChunk(chunk, arg_count, line);
+}
+
+/* The arguments of a call that can have any number of them. A call holds its count in one byte, so a
+ * longer list goes ahead in calls of __shell_hold_words. Each of those, and the call itself, starts
+ * with how many went before it, and the builtin puts the list together again. */
+#define SHELL_CALL_ARG_MAX 255
+
+typedef struct {
+    BytecodeChunk *chunk;
+    int line;
+    bool is_long;
+    size_t on_stack;
+    size_t held;
+} ShellCallArgs;
+
+static void callArgsMark(ShellCallArgs *args) {
+    char mark[32];
+    snprintf(mark, sizeof(mark), "held=%zu", args->held);
+    emitPushString(args->chunk, mark, args->line);
+    args->on_stack = 1;
+}
+
+static ShellCallArgs callArgsBegin(BytecodeChunk *chunk, size_t total, int line) {
+    ShellCallArgs args = {.chunk = chunk, .line = line, .is_long = total > SHELL_CALL_ARG_MAX};
+    if (args.is_long) {
+        callArgsMark(&args);
+    }
+    return args;
+}
+
+/* Call before each push. */
+static void callArgsNext(ShellCallArgs *args) {
+    if (args->is_long && args->on_stack == SHELL_CALL_ARG_MAX) {
+        emitBuiltinProc(args->chunk, "__shell_hold_words", SHELL_CALL_ARG_MAX, args->line);
+        args->held += SHELL_CALL_ARG_MAX - 1;
+        callArgsMark(args);
+    }
+    args->on_stack++;
+}
+
+static void callArgsPushString(ShellCallArgs *args, const char *value) {
+    callArgsNext(args);
+    emitPushString(args->chunk, value, args->line);
+}
+
+static void callArgsPushWord(ShellCallArgs *args, const ShellWord *word) {
+    callArgsNext(args);
+    emitPushWord(args->chunk, word, args->line);
+}
+
+static void callArgsPushLoopCommand(ShellCallArgs *args, const LoopCommand *command) {
+    if (command->kind == LOOP_COMMAND_ARITH) {
+        const char *expression = command->command->data.arithmetic.expression;
+        callArgsPushString(args, expression ? expression : "");
+        return;
+    }
+    for (size_t i = 0; i < command->word_count; ++i) {
+        callArgsPushWord(args, command->command->data.simple.words.items[i]);
+    }
+}
+
+static char *buildRedirectionMetadata(const ShellRedirection *redir);
+
+static void callArgsPushRedirections(ShellCallArgs *args, const ShellRedirectionArray *redirs) {
+    for (size_t i = 0; redirs && i < redirs->count; ++i) {
+        char *serialized = buildRedirectionMetadata(redirs->items[i]);
+        callArgsPushString(args, serialized ? serialized : "redir:fd=;type=;word=;dup=;here=");
+        free(serialized);
+    }
+}
+
+static void callArgsEnd(ShellCallArgs *args, const char *name) {
+    emitBuiltinProc(args->chunk, name, (uint8_t)args->on_stack, args->line);
 }
 
 static const char *redirTypeName(ShellRedirectionType type) {
@@ -1025,13 +706,14 @@ static void compileSimpleWith(BytecodeChunk *chunk, const ShellCommand *command,
 
 static void compileSimple(BytecodeChunk *chunk, const ShellCommand *command, bool runs_in_background) {
     char meta[128];
-    snprintf(meta, sizeof(meta), "bg=%d;pipe=%d;head=%d;tail=%d;line=%d;col=%d",
+    snprintf(meta, sizeof(meta), "bg=%d;pipe=%d;head=%d;tail=%d;line=%d;col=%d%s",
              (command && command->exec.runs_in_background) || runs_in_background ? 1 : 0,
              command ? command->exec.pipeline_index : -1,
              command && command->exec.is_pipeline_head ? 1 : 0,
              command && command->exec.is_pipeline_tail ? 1 : 0,
              command ? command->line : 0,
-             command ? command->column : 0);
+             command ? command->column : 0,
+             command && command->exec.prints_input ? ";cat=1" : "");
     compileSimpleWith(chunk, command, meta);
 }
 
@@ -1049,35 +731,15 @@ static void compileJobCommand(BytecodeChunk *chunk, const ShellCommand *command)
 
 static void compileSimpleWith(BytecodeChunk *chunk, const ShellCommand *command, const char *meta) {
     int line = command ? command->line : 0;
-    emitPushString(chunk, meta, line);
-
-    size_t arg_count = 1; // metadata entry
-    if (command) {
-        const ShellWordArray *words = &command->data.simple.words;
-        for (size_t i = 0; i < words->count; ++i) {
-            const ShellWord *word = words->items[i];
-            emitPushWord(chunk, word, line);
-            arg_count++;
-        }
-        const ShellRedirectionArray *redirs = &command->redirections;
-        for (size_t i = 0; i < redirs->count; ++i) {
-            const ShellRedirection *redir = redirs->items[i];
-            char *serialized = buildRedirectionMetadata(redir);
-            if (!serialized) {
-                emitPushString(chunk, "redir:fd=;type=;word=;dup=;here=", line);
-            } else {
-                emitPushString(chunk, serialized, line);
-                free(serialized);
-            }
-            arg_count++;
-        }
+    size_t word_count = command ? command->data.simple.words.count : 0;
+    const ShellRedirectionArray *redirs = command ? &command->redirections : NULL;
+    ShellCallArgs args = callArgsBegin(chunk, 1 + word_count + (redirs ? redirs->count : 0), line);
+    callArgsPushString(&args, meta);
+    for (size_t i = 0; i < word_count; ++i) {
+        callArgsPushWord(&args, command->data.simple.words.items[i]);
     }
-
-    if (arg_count > 255) {
-        fprintf(stderr, "shell codegen warning: argument vector truncated (%zu).\n", arg_count);
-        arg_count = 255;
-    }
-    emitBuiltinProc(chunk, "__shell_exec", (uint8_t)arg_count, line);
+    callArgsPushRedirections(&args, redirs);
+    callArgsEnd(&args, "__shell_exec");
 }
 
 static void compileArithmetic(BytecodeChunk *chunk, const ShellCommand *command, bool runs_in_background) {
@@ -1090,34 +752,15 @@ static void compileArithmetic(BytecodeChunk *chunk, const ShellCommand *command,
              command && command->exec.is_pipeline_tail ? 1 : 0,
              command ? command->line : 0,
              command ? command->column : 0);
-    emitPushString(chunk, meta, line);
-
-    size_t arg_count = 1;
     const char *expr = (command && command->data.arithmetic.expression)
                            ? command->data.arithmetic.expression
                            : "";
-    emitPushString(chunk, expr, line);
-    arg_count++;
-
     const ShellRedirectionArray *redirs = command ? shellCommandGetRedirections(command) : NULL;
-    size_t redir_count = redirs ? redirs->count : 0;
-    for (size_t i = 0; i < redir_count; ++i) {
-        const ShellRedirection *redir = redirs->items[i];
-        char *serialized = buildRedirectionMetadata(redir);
-        if (!serialized) {
-            emitPushString(chunk, "redir:fd=;type=;word=;dup=;here=", line);
-        } else {
-            emitPushString(chunk, serialized, line);
-            free(serialized);
-        }
-        arg_count++;
-    }
-
-    if (arg_count > 255) {
-        fprintf(stderr, "shell codegen warning: arithmetic command args truncated (%zu).\n", arg_count);
-        arg_count = 255;
-    }
-    emitBuiltinProc(chunk, "__shell_arithmetic", (uint8_t)arg_count, line);
+    ShellCallArgs args = callArgsBegin(chunk, 2 + (redirs ? redirs->count : 0), line);
+    callArgsPushString(&args, meta);
+    callArgsPushString(&args, expr);
+    callArgsPushRedirections(&args, redirs);
+    callArgsEnd(&args, "__shell_arithmetic");
 }
 
 static void compilePipeline(BytecodeChunk *chunk, const ShellPipeline *pipeline, bool runs_in_background) {
@@ -1288,25 +931,13 @@ static int compileScopeEnter(BytecodeChunk *chunk, const ShellCommand *command, 
     int index = command->exec.pipeline_index;
     char meta[128];
     snprintf(meta, sizeof(meta), "mode=enter;subshell=%d%s", index, final ? ";final=1" : "");
-    emitPushString(chunk, meta, line);
-    size_t arg_count = 1;
-    /* Serialize any attached redirections for the enter phase. */
-    const ShellRedirectionArray *enter_redirs = shellCommandGetRedirections(command);
-    if (enter_redirs && enter_redirs->count > 0) {
-        for (size_t i = 0; i < enter_redirs->count && arg_count < 255; ++i) {
-            const ShellRedirection *redir = enter_redirs->items[i];
-            char *serialized = buildRedirectionMetadata(redir);
-            if (serialized) {
-                emitPushString(chunk, serialized, line);
-                free(serialized);
-            } else {
-                emitPushString(chunk, "redir:fd=;type=;word=;dup=;here=", line);
-            }
-            arg_count++;
-        }
-    }
-    emitBuiltinProc(chunk, "__shell_subshell", (uint8_t)arg_count, line);
-    if (arg_count == 1) {
+    const ShellRedirectionArray *redirs = shellCommandGetRedirections(command);
+    size_t redir_count = redirs ? redirs->count : 0;
+    ShellCallArgs args = callArgsBegin(chunk, 1 + redir_count, line);
+    callArgsPushString(&args, meta);
+    callArgsPushRedirections(&args, redirs);
+    callArgsEnd(&args, "__shell_subshell");
+    if (redir_count == 0) {
         return -1;
     }
     emitCallHost(chunk, HOST_FN_SHELL_SCOPE_IS_READY, line);
@@ -1416,227 +1047,61 @@ static void compileLoop(BytecodeChunk *chunk, const ShellCommand *command, bool 
 
     bool isFor = loop->is_for;
     bool isCStyle = loop->is_cstyle_for;
-    const ShellRedirectionArray *redirs = loop ? &loop->redirections : NULL;
-    size_t redir_count = redirs ? redirs->count : 0;
+    const ShellRedirectionArray *redirs = &loop->redirections;
+    size_t redir_count = redirs->count;
 
-    LoopConditionSpec cond_spec;
-    initLoopConditionSpec(&cond_spec);
-    bool cond_fast = false;
-    size_t cond_payload_count = 0;
-    if (!isFor && !isCStyle && gatherLoopConditionSpec(loop, &cond_spec)) {
-        if (cond_spec.kind != LOOP_COND_KIND_NONE) {
-            cond_fast = true;
-            if (cond_spec.kind == LOOP_COND_KIND_ARITH) {
-                cond_payload_count = 1;
-            } else if (cond_spec.kind == LOOP_COND_KIND_TEST || cond_spec.kind == LOOP_COND_KIND_BRACKET) {
-                cond_payload_count = cond_spec.word_count;
-            } else {
-                cond_payload_count = 0;
-            }
-        }
-    }
-
-    LoopBodySpec body_spec;
-    initLoopBodySpec(&body_spec);
-    bool body_fast = false;
-    size_t body_payload_count = 0;
-    size_t body_expression_count = 0;
-    if (!isFor && !isCStyle && gatherLoopBodySpec(loop, &body_spec)) {
-        if (body_spec.kind != LOOP_BODY_KIND_NONE) {
-            body_fast = true;
-            switch (body_spec.kind) {
-                case LOOP_BODY_KIND_ARITH:
-                    body_expression_count = 1;
-                    break;
-                case LOOP_BODY_KIND_TEST:
-                case LOOP_BODY_KIND_BRACKET:
-                    body_payload_count = body_spec.test_word_count;
-                    break;
-                case LOOP_BODY_KIND_TEST_ARITH:
-                case LOOP_BODY_KIND_BRACKET_ARITH:
-                    body_payload_count = body_spec.test_word_count;
-                    body_expression_count = 1;
-                    break;
-                default:
-                    break;
-            }
-        }
-    }
-
+    LoopCommand condition = {LOOP_COMMAND_NONE, NULL, 0};
+    LoopCommand body = condition;
     if (!isFor && !isCStyle) {
-        size_t projected = 1 + cond_payload_count + body_payload_count + body_expression_count + redir_count;
-        if (projected > 255) {
-            if (body_fast && (body_payload_count + body_expression_count) > 0) {
-                body_fast = false;
-                body_payload_count = 0;
-                body_expression_count = 0;
-            }
-            projected = 1 + cond_payload_count + body_payload_count + body_expression_count + redir_count;
-            if (projected > 255 && cond_fast && cond_payload_count > 0) {
-                cond_fast = false;
-                cond_payload_count = 0;
-                freeLoopConditionSpec(&cond_spec);
-                initLoopConditionSpec(&cond_spec);
-            }
+        condition = loopCommand(loop->condition);
+        if (loop->body && loop->body->commands.count == 1) {
+            body = loopCommand(loop->body->commands.items[0]);
         }
-    }
-
-    int cond_kind_meta = cond_fast ? cond_spec.kind : LOOP_COND_KIND_NONE;
-    size_t cond_words_meta = cond_fast ? cond_payload_count : 0;
-    int body_kind_meta = body_fast ? body_spec.kind : LOOP_BODY_KIND_NONE;
-    size_t body_words_meta = body_fast ? body_payload_count : 0;
-
-    if (!body_fast) {
-        body_payload_count = 0;
-        body_expression_count = 0;
     }
 
     char meta[192];
-    if (isFor) {
-        snprintf(meta,
-                 sizeof(meta),
-                 "mode=for;redirs=%zu;condkind=0;condwords=0;bodykind=0;bodywords=0%s",
-                 redir_count,
-                 final ? ";final=1" : "");
-    } else if (isCStyle) {
-        snprintf(meta,
-                 sizeof(meta),
-                 "mode=cfor;redirs=%zu;condkind=0;condwords=0;bodykind=0;bodywords=0%s",
-                 redir_count,
-                 final ? ";final=1" : "");
-    } else {
-        snprintf(meta,
-                 sizeof(meta),
-                 "mode=%s;redirs=%zu;condkind=%d;condwords=%zu;bodykind=%d;bodywords=%zu%s",
-                 loop->is_until ? "until" : "while",
-                 redir_count,
-                 cond_kind_meta,
-                 cond_words_meta,
-                 body_kind_meta,
-                 body_words_meta,
-                 final ? ";final=1" : "");
-    }
-    emitPushString(chunk, meta, line);
+    snprintf(meta,
+             sizeof(meta),
+             "mode=%s;redirs=%zu;condkind=%d;condwords=%zu;condline=%d;bodykind=%d;bodywords=%zu;bodyline=%d%s",
+             isFor ? "for" : isCStyle ? "cfor" : loop->is_until ? "until" : "while",
+             redir_count,
+             (int)condition.kind,
+             condition.word_count,
+             condition.command ? condition.command->line : 0,
+             (int)body.kind,
+             body.word_count,
+             body.command ? body.command->line : 0,
+             final ? ";final=1" : "");
 
-    uint8_t arg_count = 1;
-    if (cond_fast) {
-        if (cond_spec.kind == LOOP_COND_KIND_ARITH) {
-            const char *expr = cond_spec.arith_expression ? cond_spec.arith_expression : "";
-            emitPushString(chunk, expr, line);
-            if (arg_count < 255) {
-                arg_count++;
-            } else {
-                cond_fast = false;
-            }
-        } else if (cond_spec.kind == LOOP_COND_KIND_TEST || cond_spec.kind == LOOP_COND_KIND_BRACKET) {
-            for (size_t i = 0; i < cond_spec.word_count; ++i) {
-                if (arg_count >= 255) {
-                    cond_fast = false;
-                    break;
-                }
-                const char *encoded = cond_spec.encoded_words[i] ? cond_spec.encoded_words[i] : "";
-                emitPushString(chunk, encoded, line);
-                arg_count++;
-            }
-            if (!cond_fast) {
-                freeLoopConditionSpec(&cond_spec);
-                initLoopConditionSpec(&cond_spec);
-                cond_payload_count = 0;
-                cond_kind_meta = LOOP_COND_KIND_NONE;
-            }
-        }
-    }
-    if (body_fast) {
-        if (body_words_meta > 0) {
-            for (size_t i = 0; i < body_spec.test_word_count; ++i) {
-                if (arg_count >= 255) {
-                    body_fast = false;
-                    break;
-                }
-                const char *encoded = body_spec.test_words[i] ? body_spec.test_words[i] : "";
-                emitPushString(chunk, encoded, line);
-                arg_count++;
-            }
-        }
-        if (body_fast && body_expression_count > 0) {
-            const char *expr = body_spec.arith_expression ? body_spec.arith_expression : "";
-            emitPushString(chunk, expr, line);
-            if (arg_count < 255) {
-                arg_count++;
-            } else {
-                body_fast = false;
-            }
-        }
-        if (!body_fast) {
-            body_kind_meta = LOOP_BODY_KIND_NONE;
-            body_words_meta = 0;
-            body_payload_count = 0;
-            body_expression_count = 0;
-        }
-    }
+    size_t head_count = isFor ? 1 + loop->for_values.count : isCStyle ? 3 : 0;
+    ShellCallArgs args = callArgsBegin(chunk,
+                                       1 + condition.word_count + body.word_count + head_count + redir_count,
+                                       line);
+    callArgsPushString(&args, meta);
+    callArgsPushLoopCommand(&args, &condition);
+    callArgsPushLoopCommand(&args, &body);
     if (isFor) {
         if (loop->for_variable) {
-            emitPushWord(chunk, loop->for_variable, line);
-            arg_count++;
+            callArgsPushWord(&args, loop->for_variable);
         } else {
-            emitPushString(chunk, "", line);
-            arg_count++;
+            callArgsPushString(&args, "");
         }
-        size_t list_count = loop->for_values.count;
-        if (list_count + 2 > 255) {
-            fprintf(stderr, "shell codegen warning: for loop list truncated (%zu).\n", list_count);
-            list_count = 253;
-        }
-        for (size_t i = 0; i < list_count; ++i) {
-            emitPushWord(chunk, loop->for_values.items[i], line);
-            if (arg_count < 255) {
-                arg_count++;
-            }
+        for (size_t i = 0; i < loop->for_values.count; ++i) {
+            callArgsPushWord(&args, loop->for_values.items[i]);
         }
     } else if (isCStyle) {
-        const char *init = loop->cstyle_init ? loop->cstyle_init : "";
-        const char *cond = loop->cstyle_condition ? loop->cstyle_condition : "";
-        const char *update = loop->cstyle_update ? loop->cstyle_update : "";
-        emitPushString(chunk, init, line);
-        if (arg_count < 255) arg_count++;
-        emitPushString(chunk, cond, line);
-        if (arg_count < 255) arg_count++;
-        emitPushString(chunk, update, line);
-        if (arg_count < 255) arg_count++;
+        callArgsPushString(&args, loop->cstyle_init ? loop->cstyle_init : "");
+        callArgsPushString(&args, loop->cstyle_condition ? loop->cstyle_condition : "");
+        callArgsPushString(&args, loop->cstyle_update ? loop->cstyle_update : "");
     }
-
-    if (redirs && redir_count > 0) {
-        size_t emit_count = redir_count;
-        if ((size_t)arg_count + emit_count > 255) {
-            if (arg_count < 255) {
-                emit_count = 255 - arg_count;
-            } else {
-                emit_count = 0;
-            }
-            fprintf(stderr, "shell codegen warning: loop redirections truncated (%zu).\n", redir_count);
-        }
-        for (size_t i = 0; i < emit_count; ++i) {
-            const ShellRedirection *redir = redirs->items[i];
-            char *serialized = buildRedirectionMetadata(redir);
-            if (!serialized) {
-                emitPushString(chunk, "redir:fd=;type=;word=;dup=;here=", line);
-            } else {
-                emitPushString(chunk, serialized, line);
-                free(serialized);
-            }
-            if (arg_count < 255) {
-                arg_count++;
-            }
-        }
-    }
-
-    emitBuiltinProc(chunk, "__shell_loop", arg_count, line);
+    callArgsPushRedirections(&args, redirs);
+    callArgsEnd(&args, "__shell_loop");
 
     bool usesLoopReady = isFor || isCStyle;
     /* A while or until whose redirection failed must not evaluate its condition:
      * `read` would take the shell's own stdin. A for loop checks this each pass. */
     int redirFailedJump = -1;
-    if (!usesLoopReady && redirs && redirs->count > 0) {
+    if (!usesLoopReady && redir_count > 0) {
         emitCallHost(chunk, HOST_FN_SHELL_LOOP_IS_READY, line);
         writeBytecodeChunk(chunk, JUMP_IF_FALSE, line);
         redirFailedJump = chunk->count;
@@ -1645,21 +1110,20 @@ static void compileLoop(BytecodeChunk *chunk, const ShellCommand *command, bool 
 
     int conditionStart = chunk->count;
     int exitJump = -1;
-    bool fusedLoop = false;
+    bool fusedLoop = condition.kind != LOOP_COMMAND_NONE && body.kind != LOOP_COMMAND_NONE;
 
     if (usesLoopReady) {
         emitCallHost(chunk, HOST_FN_SHELL_LOOP_IS_READY, line);
         writeBytecodeChunk(chunk, JUMP_IF_FALSE, line);
         exitJump = chunk->count;
         emitInt32(chunk, 0xFFFFFFFF, line);
-    } else if (cond_fast && body_fast && cond_kind_meta != LOOP_COND_KIND_NONE) {
-        fusedLoop = true;
+    } else if (fusedLoop) {
         emitCallHost(chunk, HOST_FN_SHELL_LOOP_CHECK_BODY, line);
         writeBytecodeChunk(chunk, JUMP_IF_FALSE, line);
         exitJump = chunk->count;
         emitInt32(chunk, 0xFFFFFFFF, line);
     } else {
-        if (cond_fast && cond_kind_meta != LOOP_COND_KIND_NONE) {
+        if (condition.kind != LOOP_COMMAND_NONE) {
             emitCallHost(chunk, HOST_FN_SHELL_LOOP_CHECK_CONDITION, line);
             writeBytecodeChunk(chunk, JUMP_IF_FALSE, line);
             exitJump = chunk->count;
@@ -1682,7 +1146,7 @@ static void compileLoop(BytecodeChunk *chunk, const ShellCommand *command, bool 
 
     int exitJump2 = -1;
     if (!fusedLoop) {
-        if (body_fast) {
+        if (body.kind != LOOP_COMMAND_NONE) {
             emitCallHost(chunk, HOST_FN_SHELL_LOOP_EXEC_BODY, line);
             writeBytecodeChunk(chunk, JUMP_IF_FALSE, line);
             exitJump2 = chunk->count;
@@ -1719,9 +1183,6 @@ static void compileLoop(BytecodeChunk *chunk, const ShellCommand *command, bool 
         uint32_t exitOffset2 = (uint32_t)(exitLabel - (exitJump2 + 4));
         patchInt32(chunk, exitJump2, exitOffset2);
     }
-
-    freeLoopConditionSpec(&cond_spec);
-    freeLoopBodySpec(&body_spec);
 }
 
 static void compileConditional(BytecodeChunk *chunk, const ShellConditional *conditional, int line) {
@@ -1784,18 +1245,12 @@ static void compileCase(BytecodeChunk *chunk, const ShellCase *case_stmt, int li
         char clause_meta[64];
         snprintf(clause_meta, sizeof(clause_meta), "index=%zu;patterns=%zu", i, pattern_count);
         int clause_line = clause ? clause->line : line;
-        emitPushString(chunk, clause_meta, clause_line);
-        size_t max_patterns = pattern_count;
-        if (max_patterns > 254) {
-            fprintf(stderr, "shell codegen warning: case clause %zu patterns truncated.\n", i);
-            max_patterns = 254;
+        ShellCallArgs args = callArgsBegin(chunk, 1 + pattern_count, clause_line);
+        callArgsPushString(&args, clause_meta);
+        for (size_t j = 0; j < pattern_count; ++j) {
+            callArgsPushWord(&args, clause->patterns.items[j]);
         }
-        for (size_t j = 0; j < max_patterns; ++j) {
-            const ShellWord *pattern = clause->patterns.items[j];
-            emitPushWord(chunk, pattern, clause_line);
-        }
-        size_t arg_count = max_patterns + 1;
-        emitBuiltinProc(chunk, "__shell_case_clause", (uint8_t)arg_count, clause_line);
+        callArgsEnd(&args, "__shell_case_clause");
 
         emitCallHost(chunk, HOST_FN_SHELL_LAST_STATUS, clause_line);
         emitPushInt(chunk, 0, clause_line);
@@ -1964,11 +1419,49 @@ static void compileProgram(BytecodeChunk *chunk, const ShellProgram *program) {
     }
 }
 
-void shellCompile(const ShellProgram *program, BytecodeChunk *chunk) {
-    if (!chunk) {
+/* The text's command when it has only one, out of the pipeline it is in. */
+static ShellCommand *programOnlyCommand(const ShellProgram *program, bool runs_in_background) {
+    ShellCommand *command = program && program->commands.count == 1 ? program->commands.items[0] : NULL;
+    if (!command || command->exec.runs_in_background != runs_in_background) {
+        return NULL;
+    }
+    if (command->type == SHELL_COMMAND_PIPELINE && command->data.pipeline) {
+        const ShellPipeline *pipeline = command->data.pipeline;
+        return pipeline->command_count == 1 && !pipeline->timed ? pipeline->commands[0] : NULL;
+    }
+    return command;
+}
+
+/* `$(<file)` is what the file holds, and so is `<(<file)`: a lone `<` as all of the text, on
+ * descriptor 0. Anywhere else a command that is only a redirection prints nothing. */
+void shellProgramMarkFileRead(ShellProgram *program, bool as_job) {
+    ShellCommand *command = programOnlyCommand(program, as_job);
+    if (as_job && command && command->type == SHELL_COMMAND_BRACE_GROUP) {
+        command = programOnlyCommand(command->data.brace_group.body, false);
+    }
+    if (!command || command->type != SHELL_COMMAND_SIMPLE || command->data.simple.words.count != 0 ||
+        command->redirections.count != 1) {
         return;
+    }
+    const ShellRedirection *redir = command->redirections.items[0];
+    if (redir->type == SHELL_REDIRECT_INPUT &&
+        (!redir->io_number || !*redir->io_number || strcmp(redir->io_number, "0") == 0)) {
+        command->exec.prints_input = true;
+    }
+}
+
+bool shellCompile(const ShellProgram *program, BytecodeChunk *chunk) {
+    if (!chunk) {
+        return false;
+    }
+    /* A function's body is compiled inside its script, and its failure is the script's. */
+    static PSCAL_THREAD_LOCAL int depth = 0;
+    if (depth++ == 0) {
+        gCodegenFailed = false;
     }
     initBytecodeChunk(chunk);
     compileProgram(chunk, program);
     writeBytecodeChunk(chunk, RETURN, 0);
+    depth--;
+    return !gCodegenFailed;
 }

@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import signal
 from pathlib import Path
 import subprocess
@@ -71,6 +72,7 @@ class TestCase:
     prime_cache: bool
     bash_args: List[str]
     bash_cmd: Optional[str]
+    exsh_args: List[str]  # options for exsh alone, before the script (--native)
 
 
 @dataclass
@@ -107,6 +109,7 @@ def load_manifest(path: Path) -> List[TestCase]:
                 prime_cache=bool(raw.get("prime_cache", False)),
                 bash_args=list(raw.get("bash_args", [])),
                 bash_cmd=raw.get("bash_cmd"),
+                exsh_args=list(raw.get("exsh_args", [])),
             )
         )
     return tests
@@ -193,10 +196,8 @@ def _run_alone(cmd: List[str], env: Dict[str, str], stdin: Optional[str]) -> sub
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
-def run_exsh(executable: Path, case: TestCase, extra_args: Optional[List[str]] = None) -> subprocess.CompletedProcess[str]:
-    cmd = [str(executable)]
-    if extra_args:
-        cmd.extend(extra_args)
+def run_exsh(executable: Path, case: TestCase) -> subprocess.CompletedProcess[str]:
+    cmd = [str(executable), *case.exsh_args]
     # Keep path presentation aligned with bash parity references.
     script_arg = str(case.script)
     cmd.append(script_arg)
@@ -251,8 +252,10 @@ def evaluate(
     reason: Optional[str] = None
     passed = True
 
-    # Allow tests to self-skip (return 77) without failing the suite.
-    if exsh_proc.returncode == 77:
+    # Allow tests to self-skip (return 77) without failing the suite. A build from this repository
+    # alone doesn't have what --native compiles with, and says so.
+    cannot_translate = "--native" in case.exsh_args and "has no compile flags for translated programs" in stderr_text
+    if exsh_proc.returncode == 77 or cannot_translate:
         return TestResult(
             case=case,
             passed=True,
@@ -325,6 +328,9 @@ def evaluate(
 def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestResult:
     if not case.script.exists():
         return TestResult(case=case, passed=False, reason=f"script not found: {case.script}")
+
+    if "--native" in case.exsh_args and not shutil.which(os.environ.get("CC") or "cc"):
+        return TestResult(case=case, passed=True, reason="skipped")  # it needs a C compiler
 
     if case.prime_cache:
         try:

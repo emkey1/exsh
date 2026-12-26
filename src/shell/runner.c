@@ -599,8 +599,10 @@ static InterpretResult shellRunAfterDiscard(VM *vm, const ShellProgram *program,
         ShellProgram rest = *program;
         rest.commands.items += next;
         rest.commands.count -= next;
-        shellCompile(&rest, &rest_chunk);
         rest_chunk_live = true;
+        if (!shellCompile(&rest, &rest_chunk)) {
+            break;
+        }
         vmResetExecutionState(vm);
         result = interpretBytecode(vm, &rest_chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
         if (!options->keep_line_state) {
@@ -845,7 +847,12 @@ int shellRunSource(const char *source,
     if (!used_cache) {
         ShellOptConfig opt_config = { false };
         shellRunOptimizations(program, &opt_config);
-        shellCompile(program, &chunk);
+        if (options->is_substitution) {
+            shellProgramMarkFileRead(program, options->runs_as_job);
+        }
+        if (!shellCompile(program, &chunk)) {
+            goto cleanup;
+        }
         if (prompt_debug) {
             fprintf(stderr, "[shell-run] compile-done\n");
         }

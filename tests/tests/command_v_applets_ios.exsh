@@ -1,0 +1,19 @@
+# The app's shell: `command -v`, `type` and `which` know every tool that runs. They asked a second list,
+# which lacked 46 of them (mkdir, tar, awk), so a script that checks for a tool took the wrong branch.
+if [ "${RUN_VPROC_TESTS:-0}" != "1" ]; then
+    exit 77
+fi
+count=0
+for name in $(smallclue-help | awk 'NR > 1 { print $1 }'); do
+    count=$((count + 1))
+    command -v "$name" >/dev/null || echo "command -v misses $name"
+    type "$name" >/dev/null 2>&1 || echo "type misses $name"
+    which "$name" >/dev/null 2>&1 || echo "which misses $name"
+    hash "$name" 2>/dev/null || echo "hash misses $name"
+done
+[ $count -gt 100 ] || echo "only $count tools listed"
+type mkdir echo pwd
+command -v mkdir tar no-such-tool
+echo "$?"
+f() { :; }
+command -v f

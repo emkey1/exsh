@@ -1,0 +1,14 @@
+# A compiler asked for a dump ends, and the shell goes on. In the app a compiler is no process of its
+# own: Rea's left by _exit there, and took the app and its tabs along.
+for l in pascal clike rea; do
+    command -v $l >/dev/null || exit 77
+done
+T=${TMPDIR:-/tmp}/exsh-compiler_dump.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+echo 'program p; begin writeln(1) end.' > p.pascal
+echo 'int main() { printf("1\n"); return 0; }' > p.clike
+echo 'writeln(1);' > p.rea
+for l in pascal clike rea; do
+    $l --no-cache --dump-bytecode-only p.$l > dump 2>&1
+    echo "$l $? $(grep -c HALT dump)"
+done
+echo "the shell goes on"

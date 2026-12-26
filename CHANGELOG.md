@@ -4,6 +4,26 @@ Versions are `MAJOR.MINOR.PATCH` (see [README.md](README.md#versions)): MAJOR fo
 breaks a script that worked before, MINOR for new features or changed behaviour, PATCH for fixes
 only. One entry per release that changes exsh.
 
+## 2.2.0 (PSCAL V.1R37)
+
+- `while ! cmd` and `until ! cmd` do what they say when the command is `[`, `test`, `(( ))`,
+  `true`, `false` or `:`. The `!` was ignored, so the loop ran for ever or not at all. A
+  function or an alias with one of those names is called in a loop's condition too.
+- A command, a `for` list, a `case` and a redirection take a list of any length. What came
+  after the 254th word was lost, or run as a command of its own. A script with more than 65,536
+  different words is refused with a message that says so.
+- `$(<file)` is what the file holds, and `<(<file)` reads it. Both were empty.
+- `set -e` and `ERR` traps work in a script translated to C (`--native`, `--build`), and a failure
+  in the body of a `for (( ))` ends a `set -e` script.
+- `$PIPESTATUS` holds the command's own status after `!`, and is set after `(( ))` and `[[ ]]`.
+- `set -x` shows `(( ))` as bash does, and a loop's condition. A `DEBUG` trap runs before a loop's
+  condition, one set in a function runs there, and `$LINENO` in it is the command's line.
+- `hash` accepts a builtin and a function, and fails for a name that is nothing.
+- A redirection that fails, and a program that can't be started, are reported with the script's
+  name and line.
+- iOS and Mac apps: `command -v`, `type`, `which` and `hash` find every tool. They missed 44,
+  `mkdir`, `tar` and `awk` among them. `explore FILE` opens the Code Explorer (since V.1R36).
+
 ## 2.1.0 (PSCAL V.1R35)
 
 - `exsh --bundle SCRIPT [-o OUT]` writes a script, with the scripts it sources, as one

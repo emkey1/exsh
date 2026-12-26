@@ -1,0 +1,65 @@
+# A loop whose condition or body is one [ ], test, (( )), true, false or : takes a shortcut. It has to
+# say what the command says: under `!`, with words that expand, with a function or an alias of that
+# name, and with redirections. `while ! [ ... ]` used to ignore the `!` and run no turn at all.
+T=${TMPDIR:-/tmp}/exsh-loop_conditions.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+
+echo "-- not"
+i=0; while ! [ $i -ge 3 ]; do i=$((i+1)); done; echo $i
+i=0; while ! test $i -ge 3; do i=$((i+1)); done; echo $i
+i=0; while ! (( i >= 3 )); do i=$((i+1)); done; echo $i
+i=0; until ! [ $i -lt 3 ]; do i=$((i+1)); done; echo $i
+i=0; until ! test $i -lt 3; do i=$((i+1)); done; echo $i
+i=0; until ! (( i < 3 )); do i=$((i+1)); done; echo $i
+i=0; while ! false; do ((++i >= 3)) && break; done; echo $i
+i=0; until ! true; do ((++i >= 3)) && break; done; echo "$i $?"
+i=0; until ! :; do ((++i >= 3)) && break; done; echo "$i $?"
+while ! true; do echo bad; done; echo $?
+while ! :; do echo bad; done; echo $?
+until ! false; do echo bad; done; echo $?
+i=0; while ! [[ $i -ge 3 ]]; do i=$((i+1)); done; echo $i
+if ! [ a = a ]; then echo bad; elif ! (( 0 )); then echo elif; else echo bad; fi
+if ! true; then echo bad; elif ! test a = b; then echo elif; else echo bad; fi
+if ! :; then echo bad; else echo else; fi
+
+echo "-- plain"
+i=0; while [ $i -lt 3 ]; do ((i++)); done; echo "$i $?"
+i=0; until [ $i -ge 3 ]; do ((i++)); done; echo "$i $?"
+i=0; while (( i < 3 )); do i=$((i+1)); done; echo "$i $?"
+i=3; while ((i--)); do :; done; echo "$i $?"
+until true; do echo bad; done; echo $?
+while false; do echo bad; done; echo $?
+i=0; while [ $i -lt 5 ] && ! [ $i -eq 3 ]; do i=$((i+1)); done; echo $i
+i=0; while echo c; ! [ $i -ge 2 ]; do ((i++)); done; echo $i
+i=0; while ! echo $i | grep -q 2; do ((i++)); done; echo $i
+
+echo "-- nested"
+i=0; while [ $i -lt 2 ]; do j=0; while ! [ $j -eq 2 ]; do ((j++)); done; ((i++)); done; echo $i$j
+f() { while ! [ "$1" = x ]; do return 5; done; return 6; }; f y; echo $?; f x; echo $?
+i=; x=$(while ! [ "$i" = 3 ]; do i=$((i+1)); printf '%s ' $i; done); echo "$x[$i]"
+i=0; while ! [ $((++i)) -ge 3 ]; do :; done | cat; echo $i
+
+echo "-- words"
+unset z y; while : ${z:=set}; do break; done; echo $z
+while true "${y:=set}"; do break; done; echo $y
+until false $((k=5)); do break; done; echo $k
+n=0; while [ $((++n)) -lt 3 ]; do : ${last:=$n}; done; echo "$n $last"
+touch g1; while [ g* = g1 ]; do echo globbed; break; done
+v='a b'; while [ "$v" = "a b" ]; do echo quoted; break; done
+while x=5 [ 1 = 1 ]; do echo in; break; done; echo "x=$x"
+while x=6; do break; done; echo "x=$x"
+while [ 1 = 1 ] > made; do break; done; ls
+
+echo "-- status"
+for i in 1; do [ x = y ]; done; echo "$? $_"
+for i in 1; do ((0)); done; echo "$? ${PIPESTATUS[*]}"
+i=0; while [ $i -lt 1 ]; do i=1; false; done; echo $?
+i=0; while [ $i -lt 1 ]; do ((i++)); done; echo $?
+until [ 1 = 1 ]; do :; done; echo "$? ${PIPESTATUS[*]}"
+while ((1/0)); do :; done; echo $?
+while [ a -lt 2 ]; do :; done 2>/dev/null; echo $?
+
+echo "-- names"
+n=0; true() { ((n++ < 3)); }; while true; do :; done; echo $n; unset -f true
+n=0; test() { ((n++ < 4)); }; while test 1 = 2; do :; done; echo $n; unset -f test
+n=0; i=0; while true; do ((i++)); if [ $i = 2 ]; then false() { echo "false called"; }; fi; false; [ $i = 3 ] && break; done
+unset -f false

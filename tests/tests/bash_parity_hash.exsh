@@ -12,3 +12,13 @@ ls >/dev/null
 hash
 hash -t ls
 printf "status_hash_t:%s\n" "$?"
+
+# A function and a builtin run as well, from no file. An alias and a keyword don't count.
+hash -r
+f() { :; }
+alias al=ls
+for name in cd f al if no-such-command /no/such/file ""; do
+    hash "$name" 2>/dev/null
+    echo "hash $name: $?"
+done
+hash

@@ -190,6 +190,8 @@ typedef struct {
     bool is_pipeline_head;
     bool is_pipeline_tail;
     bool is_async_parent;
+    /* `$(<file)`: it writes what the file holds, see shellProgramMarkFileRead. */
+    bool prints_input;
     /* What `cmd &` was written as, which `jobs` shows and %name looks in. */
     char *job_text;
 } ShellExecutionMetadata;

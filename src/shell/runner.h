@@ -26,6 +26,10 @@ typedef struct ShellRunOptions {
     bool share_runtime_context;
     /* In its own context all the same, with the function's locals to read. */
     bool inherit_locals;
+    /* $(...), <(...) or >(...): a lone `<file` for its text is what the file holds. */
+    bool is_substitution;
+    /* And it is in `{ } &`, as iOS starts <(...). */
+    bool runs_as_job;
     /* A line at the prompt or the startup file: what it sets outlasts its context. */
     bool keep_line_state;
     /* eval, $(...) and <(...): the text's lines count on from the command holding it. */

@@ -1,0 +1,54 @@
+# `set -e` and ERR traps in a script translated to C (`exsh --native`): that code has to stop where the
+# VM does. A failure went unseen there, so everything after `set -e; false` ran. The cases stand in the
+# script's own body, because a function's or a subshell's runs in the VM.
+trap 'echo "ERR $? line $LINENO"' ERR
+false
+true
+(exit 3)
+[ 1 = 2 ]
+[[ a = b ]]
+((0))
+let x=0
+cat < /nope-no-such-file 2>/dev/null
+x=$(false)
+true | false
+for i in 1 2; do false; done
+for ((i = 0; i < 2; i++)); do [ $i -ne 1 ]; done
+i=0
+while [ $i -lt 2 ]; do
+    i=$((i + 1))
+    false
+done
+case a in a) false ;; esac
+{ false; }
+if true; then false; fi
+f() { return 7; }
+f
+eval 'false'
+
+echo "no failures of the script:"
+if false; then :; fi
+while false; do :; done
+false || echo or
+false && echo and
+! true
+if ! false; then echo not; fi
+
+echo "a trap that ends or goes on with the loop:"
+trap 'echo brk; break' ERR
+for x in a b; do echo $x; false; done
+echo "$x"
+trap 'echo cont; continue' ERR
+for x in a b; do echo $x; false; echo no; done
+trap - ERR
+
+trap 'echo "EXIT $? $x"' EXIT
+set -e
+false || true
+set +e
+false
+set -e
+for x in 1 2 3; do
+    [ $x -ne 2 ]
+done
+echo "not reached"

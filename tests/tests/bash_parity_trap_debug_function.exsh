@@ -1,0 +1,28 @@
+# A DEBUG trap set in a function runs in it, and the caller's doesn't. The trap runs before each
+# command, and $LINENO in it is that command's.
+trap 'echo "d $LINENO"' DEBUG
+f() {
+    :
+}
+f
+g() {
+    trap 'echo "g $LINENO"' DEBUG
+    :
+}
+g
+:
+trap - DEBUG
+h() {
+    trap 'echo "h $LINENO"' DEBUG
+    f
+    :
+}
+h
+trap - DEBUG
+x=1; trap 'echo "x=$x"' DEBUG
+x=2
+((x++))
+[[ $x = 3 ]] && x=4
+echo "$x" | cat
+trap - DEBUG
+echo end

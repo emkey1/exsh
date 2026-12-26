@@ -1,0 +1,7 @@
+# What versions of bash don't agree on: <(<file) and $(! <file) read the file as in 5.2, and only
+# descriptor 0 counts, as in 5. A FIFO is read whole.
+T=${TMPDIR:-/tmp}/exsh-substitution_file_job.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+printf 'line1\nline2\n' > f
+cat <(<f); cat < <(<f); while read -r l; do echo "[$l]"; done < <(<f)
+cat <({ <f; }); cat <(echo a; <f); echo "[$(3<f)]"; echo "[$(! <f)]"
+mkfifo p; (echo fifo > p) & echo "[$(<p)]"; wait

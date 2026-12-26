@@ -170,7 +170,7 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   `set -aCefuvx`. Aliases expand at a prompt, and in a script only after
   `shopt -s expand_aliases`. The `bash_parity_*` tests compare the two directly. Still
   different: `select`, `compgen`/`complete`/`compopt`, `suspend`, `declare -n`,
-  `printf '%(fmt)T'` and `exit abc`. A job's text in `jobs` is as it was
+  `printf '%(fmt)T'`, `exit abc` and `{ }` as the body of a `for (( ))`. A job's text in `jobs` is as it was
   written, where bash lays a compound command out again, and `jobs -l` gives a pipeline one
   line. A hard limit set in `$(...)` on a host sets only the soft one, as the substitution
   is this process.
@@ -184,9 +184,10 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   a command's words are plain words,
   so `find . ( -name a )` runs where bash reports a syntax error. `set -o posix` does not make a
   failing special builtin end the script, `set -v` is accepted but prints nothing,
-  `set -x` does not show compound commands, a `DEBUG` trap runs only for top-level
-  commands, and `[[ ]]` expands all of its operands first and runs one bash can't parse, such
-  as `[[ a == ]]`. On iOS, where nothing
+  `set -x` and a `DEBUG` trap leave out the header of a `for` or `case`, a trace inside
+  `eval` or `$(...)` starts with a single `+`, and `[[ ]]` expands all of its operands first and
+  runs one bash can't parse, such as `[[ a == ]]`. A script with more than 65,536 different
+  words is refused. On iOS, where nothing
   execs, `./f` runs without the execute bit and `cd` resolves links at once; `/bin/x`
   means `x`, so `/bin/cd` moves the shell, and `which` names builtins and applets, since
   they have no file; `exec` and `env` run a program as a call, and `exec -a` and `-l`

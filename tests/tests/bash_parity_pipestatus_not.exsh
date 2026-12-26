@@ -1,0 +1,13 @@
+# $PIPESTATUS keeps what the command said, and `!` turns only $? round.
+p() { echo "$? [${PIPESTATUS[*]}]"; }
+! ls /nosuch > /dev/null 2>&1; [ "${PIPESTATUS[0]}" -gt 0 ] && echo kept; ! (exit 3) | (exit 4); p
+if ! (exit 3); then p; fi; ! (exit 3) && p; ! ( (exit 5) ); p; ! (false); p; ! (true); p; ! { (exit 6); }; p
+! true; p; ! false; p; ! (exit 3); p; ! { false; }; p; ! ((1)); p; ! ((0)); p; ! [[ a = b ]]; p; ! [[ a = a ]]; p
+! /bin/sh -c 'exit 4'; p; ! /bin/sh -c :; p; ! x=5; p; ! x=$(exit 4); p; ! > /dev/null; p; ! < /nosuch 2>/dev/null; p
+! true | false; p; ! false | true; p
+f() { return 7; }; ! f; p; f; p; f | true; p; ! eval 'false'; p; ! command false; p; ! test a = b; p
+! command true; p; ! command grep x /dev/null; p; ! command cat /nosuch 2>/dev/null; p; ! builtin false; p
+if ! command false; then echo right; else echo wrong; fi; f() { ! command false; }; f; p
+((0)); p; ((1)); p; [[ a = b ]]; p; [ a = b ]; p
+if ! false; then p; fi; while ! false; do p; break; done; ! while false; do :; done; p
+true && ! false; p; ! true || false; p; ! false && true; p

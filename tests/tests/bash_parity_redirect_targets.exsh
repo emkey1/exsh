@@ -1,0 +1,44 @@
+# The word after < or > expands as an argument does, patterns included, and must give one name.
+# `echo x > *.log` used to make a file called *.log.
+T=${TMPDIR:-/tmp}/exsh-redirect_targets.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+echo one > only1; echo two > two1; echo three > two2; mkdir d; echo sp > 'a b'; echo lit > 'z*'
+v='a b'; g='only*'; p='two*'; n=5; e=; arr=(only1 x)
+cat < only*; cat < o?ly[0-9]; cat < $g; cat < z\*; cat < "z*"; cat < 'z'*; cat < "$v"
+cat < two*; echo $?
+cat < $p; cat < "$g"; cat < $v; cat < $nosuch; cat < $e; cat < "$e"; cat < ''; cat < {only1,two1}; cat < nomatch*
+echo hi > only*; cat only1; echo more >> on*; cat only1; echo both &> onl*; cat only1; echo hi > new*; ls
+cat < $arr; cat < ${arr[0]}; cat < "${arr[@]}"; cat < ${arr[@]}
+set -- only1; cat < "$@"; cat < $1; set -- only1 two1; cat < "$@"; cat < $*; set --; cat < "$@"
+cat <<< $v; cat <<< o*; cat <<< {a,b}
+exec 5< two1; cat <& $n; cat <&$nosuch; exec 5<&-
+set -f; cat < only*; set +f
+{ cat; } < two*
+{ cat; } < onl*
+f() { cat; }; f < onl*; f < two*
+while read -r l; do echo "l $l"; done < on*
+for i in 1; do cat; done < tw*
+(cat) < on*; (cat) < tw*
+/bin/cat < on*; /bin/cat < tw* | cat; /bin/cat < on* | cat
+cat < $(echo only1); cat < $(echo only1 two1)
+IFS=:; w=only1:two1; cat < $w; cat < "$w"; unset IFS
+
+# A redirection that fails names the script and the line, and its command doesn't run.
+cat < nosuch
+/bin/cat < nosuch
+echo x > /nosuch/y
+{ echo a; } < nosuch
+exec 7< nosuch
+f() {
+
+    cat < nosuch
+}
+f
+cat <&9
+/bin/echo hi >&9
+nosuchcmd
+/nosuch/cmd; ./d
+(cat < nosuch)
+cat < nosuch | cat
+printf 'echo in\ncat < nosuch\n' > s.sh; . ./s.sh
+cat < nosuch
+echo end

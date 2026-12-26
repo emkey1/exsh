@@ -1,0 +1,71 @@
+# What `set -e`, `set -u`, traps, tracing and `exit` make of the commands a loop takes a shortcut for.
+t() { echo "-- $1"; ( eval "$1" ) 2>&1; echo "= $?"; }
+t 'set -e; while ! [ 1 = 1 ]; do :; done; until [ 1 = 1 ]; do :; done; ! [ 1 = 1 ]; echo on; while true; do [ 1 = 2 ]; done; echo no'
+t 'set -e; while true; do ((0)); done; echo no'
+t 'set -e; while true; do false; done; echo no'
+t 'set -e; i=0; while ((i<2)); do ((i++)); done; echo no'
+t 'set -e; i=0; while ((i<2)); do ((++i)); done; echo yes'
+t 'set -e; for i in 1 2; do ! true; done; for i in 1; do ! [ 1 = 1 ]; done; echo yes'
+t 'set -e; f() { while true; do [ 1 = 2 ]; break; done; echo in; }; if f; then echo y; fi; ! f; echo yes'
+t 'set -e; while true; do [ 1 = 2 ]; break; done || echo or; echo yes'
+t 'set -u; until ! ((1)); do break; done; echo yes'
+t 'trap "echo x; exit 6" USR1; kill -USR1 $BASHPID; while :; do :; done'
+t 'n=0; trap "((++n > 5)) && exit 4" DEBUG; while :; do :; done'
+t 'trap "exit 3" DEBUG; while [ 1 = 1 ]; do :; done'
+# The step of a for loop used to put its own status in the place of the body's failure.
+t 'set -e; for ((i=0;i<3;i++)); do [ $i -ne 1 ]; done; echo no'
+t 'set -e; for ((;;)); do echo x; false; done; echo no'
+t 'set -e; for ((i=0;i<2;i++)); do for ((j=0;j<2;j++)); do echo $i$j; [ $i$j != 01 ]; done; done; echo no'
+t 'set -e; for ((i=0;i<3;i++)); do false || true; ! true; done; echo yes'
+t 'f() { for ((i=0;i<3;i++)); do (exit $i); done; echo in; }; set -e; if f; then echo y; fi; f; echo no'
+t 'trap "echo at \$x \$i" EXIT; set -e; for x in a b; do for ((i=0;i<3;i++)); do [ $i -ne 1 ]; done; done'
+t 'trap "echo E\$? \$i" ERR; for ((i=0;i<3;i++)); do (exit $i); done; echo "end $i"'
+t 'trap "echo brk; break" ERR; for ((i=0;i<3;i++)); do echo $i; false; done; echo "end $i"'
+t 'trap "exit 7" ERR; for x in a b; do echo $x; false; done; echo no'
+t 'set -E; f() { for ((i=0;i<3;i++)); do echo $i; false; done; echo in; }; trap "return 4" ERR; f; echo "$? $i"'
+
+(set -x; i=0; while ! ((i++ > 1)); do :; done; until test $i -gt 2; do break; done; while true; do [ $i = 1 ]; break; done) 2>&1
+(PS4="> "; set -x; i=0; until ((i == 1)); do : $((i++)); done; while test "a b" = c; do :; done) 2>&1
+
+trap 'echo "ERR $LINENO $?"' ERR
+i=0
+while [ $i -lt 2 ]; do
+    ((i++))
+done
+while [ $i -lt 3 ]; do
+    i=3
+    [ 1 = 2 ]
+done
+while ! true; do :; done
+until ((0)); do
+    false
+    break
+done
+! true
+f() {
+    false
+}
+f
+trap - ERR
+
+# The line an error names. What [ says after it depends on the version of bash.
+{
+    while [ a -eq 1 ]
+    do
+        :
+    done
+    while
+        [ b -eq 1 ]
+    do
+        :
+    done
+    i=0
+    until [ $i -eq 1 ]; do
+        i=1
+        [ c -eq 1 ]
+    done
+    while true; do
+        ((1/0))
+        break
+    done
+} 2>&1 | sed 's/integer expression expected/integer expected/'

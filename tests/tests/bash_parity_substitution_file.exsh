@@ -1,0 +1,27 @@
+# $(<file) is what the file holds. It used to be empty.
+T=${TMPDIR:-/tmp}/exsh-substitution_file.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+printf 'line1\nline2\n\n' > f; printf 'no newline' > n; : > empty; printf 'a b\n' > 'sp ace'; mkdir d
+echo "1[$(<f)]"; echo "2[$(< f)]"; echo "3[`<f`]"; echo "4[$(0<f)]"
+echo "6[$(<f
+)]"; echo "7[$(
+<f)]"; echo "8[$(<f;)]"; echo "9[$(<f # a note
+)]"
+g=f; echo "10[$(<$g)]"; echo "11[$(<"$g")]"; echo "12[$(<"sp ace")]"; echo "13[$(<$(echo f))]"; echo "14[$(<f*)]"
+echo "15[$(<n)]"; echo "16[$(<empty)]"; echo "17[$(<f)$(<n)]"; echo "18[$(</dev/null)]"; echo "19[$(<d)]"
+x=$(<f); echo "20 $?[$x]"; x=$(<nosuch); echo "21 $?[$x]"; x=$(<$nosuch); echo "22 $?[$x]"; x=$(<?); echo "23 $?[$x]"
+for w in $(<f); do echo "24 $w"; done
+set -- $(<f); echo "25 $#"; read -r y <<< "$(<f)"; echo "26 $y"; echo "27 ${unset:-$(<f)}"; echo "28 $(( $(<<<1 cat) + 1 ))"
+a=($(<f)); echo "29 ${#a[@]}"; case $(<n) in 'no newline') echo 30;; esac
+cat <<E
+31 $(<f)
+E
+set -C; echo "32[$(<n)]"; set +C
+exec 5< f; echo "33[$(</dev/fd/5)]"; exec 5<&-
+head -c 300000 /dev/zero | tr '\0' x > big; y=$(<big); echo "35 ${#y}"
+if x=$(<nosuch); then echo bad; else echo "36 $?"; fi
+fn() { echo "$(<"$1")"; }; echo "37[$(fn n)]"; (echo "38[$(<n)]"); echo "39[$(echo "$(<n)")]" | cat
+
+# Nothing else that is only redirections prints.
+echo "a[$(echo a; <f)]"; echo "b[$(<f; echo b)]"; echo "c[$({ <f; })]"; echo "d[$( (<f) )]"; echo "e[$(<f <f)]"
+echo "f[$(<f | cat)]"; echo "g[$(<<<hi)]"; echo "h[$(A=1 <f)]"; echo "i[$(<f >out)]"; echo "j[$(<f &)]"
+<f; fn() { <f; }; fn; echo "k[$(fn)]"; (<f); <f | cat; echo end
