@@ -372,8 +372,8 @@ c=([foo]=x); echo "${!c[@]}" "${c[0]}"
 declare -a e=([1+1]=x); echo "${!e[@]}"
 f() { local z=([1+1]=x); echo "${!z[@]}"; }; f
 exec 2>/dev/null
-d=([1/0]=1)
-echo "$? ${#d[@]}"
+kept=([1/0]=1)
+echo "$? ${#kept[@]}"
 declare -a g=([1/0]=1)
 echo "$? ${#g[@]}"
 
