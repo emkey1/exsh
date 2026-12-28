@@ -54,6 +54,20 @@ only. One entry per release that changes exsh.
   runs too when Ctrl-C came during a `$( )`.
 - Ctrl-Z ends the loops around the job that it stops, and Ctrl-\ ends only the command. `return 130`
   and `(exit 130)` no longer count as Ctrl-C.
+- On a Mac and on Linux the `EXIT` trap runs when `TERM`, `HUP`, `PIPE`, `ALRM`, `USR1` or another
+  signal ends the shell, so that a script tidies up when it is killed. The shell died at once, without
+  it. `$?` in the trap is what it was before the signal, and the trap runs once, also when another
+  signal comes while it does.
+- A script that writes to a pipe nobody reads any more ends, as in `while :; do echo y; done | head -1`.
+  On a Mac and on Linux it went on for ever, and the programs it started had `PIPE` ignored.
+- A signal that comes while `exec` starts a program reaches that program. It could be lost.
+- `ERR`, `DEBUG` and `RETURN` traps run for what the text of another trap does, and a trap that a
+  subshell sets there runs too. A `DEBUG` trap rests while a sourced file runs, unless `set -T` hands
+  it on.
+- `kill 0` and `kill $$` at a prompt leave the shell running on a Mac and on Linux too: it ignores
+  `TERM` there.
+- Built from this repository alone on a Mac, the shell takes a `[` that nothing closes as a plain
+  character in a pattern, as in `case $x in [)`, and `$(builtin SystemInfo | grep gpu)` has output.
 - `break` and `continue` in a function leave the loops of its caller alone. In a subshell without a
   loop they say so and go on, where the subshell ended without a word.
 - `read -t N` waits N seconds in all, not for each character, and what came by then is in the

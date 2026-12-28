@@ -146,10 +146,10 @@ class PtyShell:
 
         Each job has a process group of its own, so a signal to the shell's group misses it,
         and with no controlling terminal nothing tells it the shell has gone. `watch -n 3 top`
-        then runs for good. Only the session still ties a job to the shell. A stopped job
-        takes no SIGTERM, which is why SIGKILL gets a turn too.
+        then runs for good. Only the session still ties a job to the shell. A shell at its prompt
+        outlives SIGTERM, and a stopped job takes no signal but SIGKILL.
         """
-        for sig, grace in ((signal.SIGTERM, 0.5), (signal.SIGKILL, 5.0)):
+        for sig, grace in ((signal.SIGHUP, 0.5), (signal.SIGTERM, 0.5), (signal.SIGKILL, 5.0)):
             end = time.monotonic() + grace
             while time.monotonic() < end:
                 self.proc.poll()
@@ -2222,6 +2222,49 @@ def scenario_exit_trap_runs_once_on_exit(shell: PtyShell) -> tuple[bool, str]:
     return True, ""
 
 
+def scenario_exit_trap_runs_for_a_signal(shell: PtyShell) -> tuple[bool, str]:
+    """A signal that ends a shell at its prompt, waiting for a line or for a command."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("exit_trap_signal")
+    _unlink_if_exists(marker)
+    _type_lines(shell, [f"trap 'echo ran >> {_shell_path(marker)}' EXIT"])
+    if "ios-host" in str(shell.executable):
+        shell.send_line("kill -HUP $$")
+    else:
+        os.kill(shell.proc.pid, signal.SIGHUP)
+    got = _exit_trap_runs(shell, marker)
+    if got != ["ran"]:
+        return False, f"the trap ran {len(got)} times, want once"
+    if "ios-host" not in str(shell.executable) and shell.proc.poll() != -signal.SIGHUP:
+        return False, f"the shell should have died of SIGHUP, not ended with {shell.proc.poll()}"
+    return True, ""
+
+
+def scenario_a_prompt_outlives_sigterm(shell: PtyShell) -> tuple[bool, str]:
+    """`kill 0` at a prompt is for what runs in the shell's group, not for the shell."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("prompt_term")
+    _unlink_if_exists(marker)
+    out = _shell_path(marker)
+    _type_lines(shell, [
+        "kill $$",
+        "kill 0",
+        "(exit 3)",
+        f'kill $$; echo "status=$?" >> {out}',
+        f'(kill $BASHPID; echo no >> {out}); echo "subshell=$?" >> {out}',
+        f'trap "echo trapped >> {out}" TERM; kill $$; trap - TERM; kill $$; echo end >> {out}',
+    ])
+    shell._pump(0.3)
+    got = marker.read_text().split() if marker.exists() else []
+    _unlink_if_exists(marker)
+    want = ["status=0", "subshell=143", "trapped", "end"]
+    return (True, "") if got == want else (False, f"got {got}, want {want}")
+
+
 def scenario_a_bang_can_be_the_shell_s_own(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _wait_for_prompt(shell)
     if not ok:
@@ -2945,6 +2988,16 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_exit_trap_exit",
         name="An EXIT trap from an earlier line runs once on exit",
         run=scenario_exit_trap_runs_once_on_exit,
+    ),
+    Scenario(
+        test_id="interactive_exit_trap_signal",
+        name="A signal that ends a shell at its prompt runs its EXIT trap",
+        run=scenario_exit_trap_runs_for_a_signal,
+    ),
+    Scenario(
+        test_id="interactive_prompt_outlives_term",
+        name="SIGTERM leaves a shell at its prompt alone",
+        run=scenario_a_prompt_outlives_sigterm,
     ),
     Scenario(
         test_id="interactive_bang_syntax",

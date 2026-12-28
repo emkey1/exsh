@@ -1,0 +1,62 @@
+#!/usr/bin/env exsh
+# One trap's text runs the other traps: a command that fails in the one for EXIT is news for ERR, and DEBUG runs before
+# each of its commands. Only the trap itself doesn't run again there. A subshell in a trap runs the traps it sets.
+d="${TMPDIR:-/tmp}/exsh-traps-nest.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+
+t() {
+    printf '%s\n' "$1"
+    (eval "$1") 2> /dev/null
+    echo "  rc=$?"
+}
+
+# ERR in the others.
+t 'trap "echo err" ERR; trap "false; echo bye" EXIT; echo end'
+t 'trap "echo err" ERR; trap "false; echo bye" EXIT; exit 3'
+t 'trap "echo err" ERR; trap "f() { false; }; f; ! false; false || true; if false; then :; fi" EXIT; exit 3'
+t 'trap "echo err" ERR; trap "false; echo usr1" USR1; kill -USR1 $BASHPID; echo end'
+t 'trap "echo err" ERR; trap "false; echo usr1 \$?" USR1; (exit 4); kill -USR1 $BASHPID; echo "end $?"'
+t 'trap "echo err; false; echo err2" ERR; false; echo on'
+t 'trap "echo err; exit 7" ERR; trap "echo bye" EXIT; false; echo on'
+t 'trap "echo err; exit 7" ERR; trap "false; echo bye" EXIT; exit 3'
+t 'trap "exit 9" ERR; trap "echo bye" EXIT; trap "false; echo no" USR1; kill -USR1 $BASHPID; echo no'
+t 'set -e; trap "echo err" ERR; trap "false; echo bye" EXIT; exit 3'
+t 'set -e; trap "echo err" ERR; trap "echo bye" EXIT; trap "false; echo no" USR1; kill -USR1 $BASHPID; echo no'
+
+# DEBUG and RETURN in the others.
+t 'trap "echo debug" DEBUG; trap "true; echo bye" EXIT; echo end'
+t 'trap "echo debug" DEBUG; trap "true; echo usr1" USR1; kill -USR1 $BASHPID; echo end'
+t 'trap "echo debug" DEBUG; trap "true; echo err" ERR; false; echo end'
+t 'trap "echo err" ERR; trap "false; echo debug" DEBUG; echo end'
+t 'set -T; trap "echo ret" RETURN; f() { :; }; trap "f; echo bye" EXIT'
+t 'set -T; trap "echo ret" RETURN; f() { :; }; trap "f; echo usr1" USR1; kill -USR1 $BASHPID; echo end'
+t 'f() { trap "(return 3); echo ret" RETURN; }; f'
+
+# A sourced file rests from DEBUG, its RETURN trap too, unless it sets one or set -T is on.
+echo ':; echo in' > s1
+echo 'trap "echo own" DEBUG; :; echo in' > s2
+echo 'trap - DEBUG; :; echo in' > s3
+for s in s1 s2 s3; do
+    t "trap 'echo debug' DEBUG; . ./$s; echo end"
+    t "trap 'echo debug' DEBUG; trap 'echo ret; :' RETURN; . ./$s; echo end"
+done
+t 'trap "echo debug" DEBUG; f() { . ./s1; }; f; echo end'
+
+# A subshell in a trap.
+t 'trap "(trap \"echo sub\" EXIT; echo in); echo bye" EXIT'
+t 'trap "(trap \"echo sub\" EXIT; echo in); echo usr1 \$?" USR1; kill -USR1 $BASHPID'
+t 'trap "(trap \"echo sub\" EXIT; exit 4); echo usr1 \$?" USR1; kill -USR1 $BASHPID'
+t 'trap "(trap \"echo sub\" EXIT; echo in) | cat; echo usr1 \$?" USR1; kill -USR1 $BASHPID'
+t 'trap "(trap \"echo sub\" EXIT; echo in) & wait; echo usr1 \$?" USR1; kill -USR1 $BASHPID'
+t 'trap "{ trap \"echo sub\" EXIT; echo in; } | cat; echo usr1 \$?" USR1; kill -USR1 $BASHPID'
+t 'trap "x=\$(trap \"echo sub\" EXIT; echo in); echo \$x" USR1; kill -USR1 $BASHPID'
+t 'trap "(trap \"echo suberr\" ERR; false; echo in); echo err" ERR; false'
+t 'trap "(trap \"echo subdebug\" DEBUG; :; echo in); echo debug" DEBUG; :'
+t 'trap "(trap \"echo subusr\" USR2; kill -USR2 \$BASHPID; echo in); echo usr1" USR1; kill -USR1 $BASHPID'
+t 'trap "echo err" ERR; trap "(false); echo bye" EXIT'
+t 'set -E; trap "echo err" ERR; trap "(false); echo usr1" USR1; kill -USR1 $BASHPID; echo end'
+
+cd /
+rm -rf "$d"

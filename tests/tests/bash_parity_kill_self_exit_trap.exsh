@@ -1,16 +1,7 @@
 #!/usr/bin/env exsh
 # Bash catches the signals that would end it, so that its EXIT trap runs, except KILL. A trap's `exit`
-# doesn't change what it dies of. The iOS flavour's shell acts on a signal itself, so it can do this;
-# on a host exsh leaves the signal's default action to the host, and no trap runs. Only a signal it
-# sends itself: on iOS one from another thread cancels a subshell's thread, and that runs no trap.
-case $BASH_VERSION in
-  *exsh*)
-    case $(type which) in
-      *builtin*) ;;
-      *) exit 77 ;;
-    esac
-    ;;
-esac
+# doesn't change what it dies of. Only a signal it sends itself: on iOS one from another thread cancels
+# a subshell's thread, and that runs no trap.
 exec 2> /dev/null
 
 D="${TMPDIR:-/tmp}/exsh-kill-self-trap.$$"

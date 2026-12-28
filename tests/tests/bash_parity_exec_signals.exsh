@@ -67,5 +67,20 @@ one "trap 'echo trap' SIG EXIT; echo \$\$ > pid; exec sleep 5; echo \"after \$?\
 one "NESTED -c 'echo \$\$ > pid; exec cat' < /dev/zero > /dev/null; echo \"after \$?\""
 one "set -m; NESTED -c 'echo \$\$ > pid; exec sleep 5'; echo \"after \$?\""
 
+# One that comes while the shell is still looking for the program, along a PATH this long, isn't lost.
+for s in INT TERM USR1; do
+    rm -f pid
+    "$shell" -c 'export -n PATH; PATH=$(printf "/no%s:" {1..40000})$PATH; echo $$ > pid; exec sleep 5; echo no' > early &
+    j=$!
+    w=0
+    while [ ! -s pid ] && [ "$w" -lt 2000 ]; do
+        sleep 0.005
+        w=$((w + 1))
+    done
+    kill -"$s" "$(cat pid)"
+    wait "$j"
+    printf '%s while it looks rc=%s [%s]\n' "$s" "$?" "$(cat early)"
+done
+
 cd /
 rm -rf "$d"

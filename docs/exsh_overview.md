@@ -342,7 +342,19 @@ under Bash, except those opened inside the text of an `eval`, a sourced file or
 a trap, which are undone first. A `return` in a trap's text ends the function or
 sourced file the trap broke into. A function starts without its caller's `ERR`
 and `RETURN` traps unless `set -E` and `set -T` hand them on, or `declare -ft`
-for that one function.
+for that one function. No trap runs for what its own text does, though it does for
+the text of another, and none is started a second time while it runs.
+
+A signal that ends the shell runs the EXIT trap first, with `$?` as it was, and then the
+shell dies of the signal, whatever the trap says. In the apps each signal is noted and
+acted on, so that needs nothing more. On a host the shell catches `HUP`, `PIPE`, `ALRM`,
+`TERM`, `USR1` and the like only while there is an EXIT trap that has not begun
+(`shellRuntimeCatchEndings`). Then whatever it waits for ends at once: these handlers
+restart no call, `shellWaitPidUntilEnding` sleeps in `sigsuspend`, and a full pipe
+refuses what a builtin still has to write. What it can't break into ends by the signal's
+default the second time it comes. Before `exec` it lets go of all it caught
+(`shellSignalsForProgram`), and a child does so before it takes any signal
+(`shellForkHoldingSignals`). At a prompt `TERM` is caught and passed over.
 
 A trap's signal is noted when it arrives and its command runs at the next command
 boundary, after the status of the command that was running is set. Only `wait`

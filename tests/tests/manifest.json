@@ -2882,6 +2882,30 @@
             "expect": "match_bash"
         },
         {
+            "id": "bash_parity_exit_trap_signals",
+            "name": "A signal that ends a shell with a trap for EXIT",
+            "category": "parity",
+            "description": "TERM, HUP, USR1, ALRM and PIPE while it waits for a command, a pipeline, a substitution, wait, read or a FIFO, or runs a loop: the trap runs at once with $? as it was, and the shell dies of the signal. One more while the trap runs ends it there, and the trap runs once.",
+            "script": "Tests/exsh/tests/bash_parity_exit_trap_signals.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_reader_left_shell",
+            "name": "A shell whose reader has gone",
+            "category": "parity",
+            "description": "Endless loops of echo and printf in a script, -c, a function and an output substitution end with SIGPIPE when head has its line, with the trap for EXIT run first. What the shell starts, also with exec, has SIGPIPE at its default unless a trap ignores it.",
+            "script": "Tests/exsh/tests/bash_parity_reader_left_shell.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_traps_nest",
+            "name": "Traps in the text of other traps",
+            "category": "parity",
+            "description": "ERR, DEBUG and RETURN run for what the text of another trap does, only not for their own. A subshell in a trap runs the traps it sets. DEBUG rests while a sourced file runs.",
+            "script": "Tests/exsh/tests/bash_parity_traps_nest.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_kill_new_job",
             "name": "A signal sent right after a job's start",
             "category": "parity",

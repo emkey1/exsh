@@ -1,0 +1,127 @@
+#!/usr/bin/env exsh
+# A signal that ends a shell with a trap for EXIT: the trap runs, at once, whatever the shell is waiting for. It finds
+# $? as it was before the command it broke into, its `exit` changes nothing, and the shell dies of the signal. What the
+# shell ran is not its concern. (The start is that of bash_parity_group_signal.)
+if [ "${1:-}" != in-session ]; then
+    if perl -e 'exit 0' 2>/dev/null; then
+        set -- $(ps -o args= -p $$)
+        if [ "$1" = "$0" ]; then
+            # A bundled script is its own executable, with no interpreter in front:
+            # it starts again alone, and runs its scripts with exsh by name.
+            set -- "$0" in-session exsh
+        else
+            set -- "$1" "$0" in-session "$1"
+        fi
+        exec perl -e 'use POSIX; POSIX::setsid(); $SIG{$_} = "DEFAULT" for qw(HUP INT QUIT PIPE ALRM TERM USR1); exec @ARGV or exit 126' \
+            "$@"
+    fi
+    case "${RUN_VPROC_TESTS:-}:$BASH_VERSION" in
+        1:*-exsh*) ;;
+        *) exit 77 ;;
+    esac
+fi
+shell=${2:-sh}
+exec 2> /dev/null
+
+d="${TMPDIR:-/tmp}/exsh-exit-trap-signals.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+ulimit -c 0
+mkfifo never
+
+n=0
+# LONG lasts longer than all of this. Whether the shell has waited for it shows in whether it is still there.
+bodies=()
+body() { bodies+=("$1"); }
+body 'LONG'
+body '( LONG )'
+body '(exit 3); LONG | cat'
+body 'x=$(LONG)'
+body 'x=$(y=$(LONG); echo $y)'
+body '(exit 4); LONG & wait'
+body 'read a < <(LONG)'
+body 'read a < never'
+body 'while :; do :; done'
+body 'until (exit 5); do (exit 5); done'
+body 'eval "LONG"'
+body 'f() { local a=1; LONG; echo in f; }; f'
+body 'for i in {1..60}; do sleep 0.5; done'
+body 'if LONG; then echo then; else echo else; fi'
+body 'LONG; echo between'
+body '{ LONG; } > out'
+body '. ./sourced'
+body 'trap - EXIT; LONG'
+body 'trap "echo first" EXIT; trap "echo second \$?; exit 5" EXIT; LONG'
+body '(trap - EXIT; LONG)'
+body 'trap "echo usr2" USR2; LONG'
+body 'trap "LONG; echo long trap" USR2; kill -USR2 $$'
+body 'exec > out; LONG'
+
+for sig in TERM HUP USR1 ALRM PIPE; do
+    jobs=()
+    first=$n
+    for text in "${bodies[@]}"; do
+        n=$((n + 1))
+        echo "echo \$\$ > new$n; mv new$n longpid$n; exec sleep 20" > "long$n"
+        echo "${text//LONG/$shell long$n}" | sed "s/sourced/sourced$n/" > "body$n"
+        echo "$shell long$n; echo after" > "sourced$n"
+        { echo "trap 'echo \"bye \$?\"' EXIT; echo \$\$ > pid.$n; mv pid.$n pid$n"; cat "body$n"; echo 'echo no'; } > "s$n"
+        "$shell" "s$n" > "out$n" &
+        jobs+=($!)
+    done
+    i=$first
+    while [ "$i" -lt "$n" ]; do
+        i=$((i + 1))
+        case "$(cat "body$i")" in
+            *long* | *sourced*) long=longpid$i ;;
+            *) long=pid$i ;;
+        esac
+        w=0
+        while { [ ! -e "pid$i" ] || [ ! -e "$long" ]; } && [ "$w" -lt 1000 ]; do
+            sleep 0.01
+            w=$((w + 1))
+        done
+    done
+    sleep 0.2
+    i=$first
+    while [ "$i" -lt "$n" ]; do
+        i=$((i + 1))
+        kill -"$sig" "$(cat "pid$i")"
+    done
+    i=$first
+    for j in "${jobs[@]}"; do
+        i=$((i + 1))
+        wait "$j"
+        rc=$?
+        when="at once"
+        [ -e "longpid$i" ] && { kill "$(cat "longpid$i")" || when=late; }
+        printf '%s rc=%s %s [%s] %s\n' "$sig" "$rc" "$when" "$(tr '\n' '|' < "out$i")" "${bodies[$((i - first - 1))]}"
+    done
+done
+
+# Ignored, it does nothing. With a trap of its own that runs, and the shell goes on.
+"$shell" -c 'trap "echo bye \$?" EXIT; trap "" TERM; kill -TERM $$; echo on'; echo "ignored $?"
+"$shell" -c 'trap "echo bye \$?" EXIT; trap "echo term" TERM; kill -TERM $$; echo on'; echo "trapped $?"
+"$shell" -c 'trap "echo bye \$?" EXIT; trap "echo term" TERM; trap - TERM; kill -TERM $$; echo on'; echo "cleared $?"
+# Another that comes while the trap runs ends it there, also when the shell was only leaving.
+"$shell" -c 'trap "echo bye; kill -TERM \$\$; echo still" EXIT; kill -TERM $$; echo on'; echo "again in the trap $?"
+"$shell" -c 'trap "echo bye; kill -HUP \$\$; echo still" EXIT; kill -TERM $$; echo on'; echo "another in the trap $?"
+"$shell" -c 'trap "echo bye; kill -INT \$\$; echo still" EXIT; kill -TERM $$; echo on'; echo "a key in the trap $?"
+"$shell" -c 'trap "echo bye; kill -TERM \$\$; echo still" EXIT; echo on'; echo "at the end $?"
+"$shell" -c 'trap "echo bye; kill -TERM \$\$; echo still" EXIT; exit 3'; echo "at exit $?"
+# The trap runs once, and is there to see while it does.
+"$shell" -c 'trap "trap -p" EXIT'
+"$shell" -c 'trap "trap -p" EXIT; exit 3'; echo "shown $?"
+"$shell" -c 'trap "trap \"echo again\" EXIT; echo bye" EXIT'
+"$shell" -c 'trap "trap \"echo again\" EXIT; echo bye" EXIT; exit 3'; echo "set again $?"
+"$shell" -c 'trap "trap - EXIT; echo bye" EXIT; exit 3'; echo "cleared in it $?"
+"$shell" -c 'trap "(trap \"echo sub\" EXIT; echo in); echo bye" EXIT; exit 3'; echo "a subshell in it $?"
+# A subshell has no trap for EXIT until it sets one.
+"$shell" -c 'trap "echo bye" EXIT; (kill -TERM $BASHPID; echo on); echo "sub $?"'; echo "subshell $?"
+"$shell" -c 'trap "echo bye" EXIT; (trap "echo own" EXIT; kill -TERM $BASHPID; echo on); echo "sub $?"'; echo "own $?"
+"$shell" -c 'trap "echo bye" EXIT; x=$(trap "echo own" EXIT; echo one); kill -TERM $$; echo on'; echo "after a substitution's $?"
+
+cd /
+rm -rf "$d"
+exit 0

@@ -3747,6 +3747,11 @@ static char *readInteractiveLine(const char *prompt,
                     eof_requested = true;
                     break;
                 }
+#else
+                if (shellRuntimeSignalWillEndShell()) {
+                    interactiveRestoreTerminal();
+                    shellRuntimeProcessPendingSignals();
+                }
 #endif
                 continue;
             }

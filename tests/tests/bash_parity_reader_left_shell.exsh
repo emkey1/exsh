@@ -1,0 +1,61 @@
+#!/usr/bin/env exsh
+# A shell whose reader has gone dies of SIGPIPE as any program does, also in the middle of an endless loop, with its
+# trap for EXIT run first. What it starts has SIGPIPE as the shell was given it, or ignored if its trap says so.
+exec 2> /dev/null
+shell=
+if ps -o args= -p $$ > /dev/null; then
+    set -- $(ps -o args= -p $$)
+    case ${1##*/} in
+        *.exsh | '') shell=exsh ;;
+        *) shell=$1 ;;
+    esac
+fi
+[ -n "$shell" ] || shell=exsh
+
+d="${TMPDIR:-/tmp}/exsh-reader-left.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+
+# On a Mac bash writes the text that nobody read once more, with the first output of a trap. So the traps here write to
+# stderr first, and of their files only the last line is shown.
+left() {
+    "$@" | head -1
+    printf '%s %s: %s\n' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}" "${*: -1}"
+}
+left "$shell" -c 'while :; do echo a; done'
+left "$shell" -c 'while :; do printf "a\n"; done'
+left "$shell" -c 'f() { while :; do echo a; done; }; f'
+left "$shell" -c 'while :; do echo "$(echo a)"; done'
+left "$shell" -c 'trap "echo bye >&2; echo bye > trap1" EXIT; while :; do echo a; done'; tail -n 1 trap1
+left "$shell" -c 'trap "echo pipe >> trap2; exit 7" PIPE; while :; do echo a; done'; tail -n 1 trap2
+left "$shell" -c 'exec yes'
+left "$shell" -c 'trap "echo pipe" PIPE; exec yes'
+left "$shell" -c 'yes; echo "y $?" > yes1'; cat yes1
+left "$shell" -c 'trap "" PIPE; yes; echo "y $?" > yes2'; cat yes2
+left "$shell" -c 'trap "" PIPE; exec yes'
+left "$shell" -c 'trap "" PIPE; while echo a; do :; done; echo "e $?" > echo1'; cat echo1
+left "$shell" -c 'trap "" PIPE; sh -c "yes; echo \"y \$?\" > yes3"'; cat yes3
+
+cat > s <<'E'
+echo first
+i=0
+while :; do
+    i=$((i + 1))
+    echo "line $i"
+done
+echo no > not
+E
+left "$shell" s; ls not
+{ "$shell" s; echo "in a group $?" > group; } | head -1; cat group
+
+# Nobody reads what is written with >(...), or a FIFO.
+"$shell" -c 'while :; do echo a; done > >(head -1 > one)'; echo "output substitution $?"
+w=0; while [ ! -s one ] && [ "$w" -lt 300 ]; do sleep 0.01; w=$((w + 1)); done; cat one
+mkfifo pipe
+(exec 3< pipe) &
+"$shell" -c 'trap "echo bye >&2; echo bye > trap3" EXIT; exec 4> pipe; sleep 0.3; echo a >&4; echo no'; echo "FIFO $?"; tail -n 1 trap3
+kill $!
+
+cd /
+rm -rf "$d"
