@@ -5432,6 +5432,15 @@ int exsh_main(int argc, char **argv) {
 static bool hostBridgeWanted(int argc, char **argv);
 static int hostBridgeRun(int argc, char **argv);
 #endif
+#if defined(__APPLE__) && !defined(PSCAL_TARGET_IOS)
+/* A stage or a subshell is a fork of this process, which has a second thread while it reads what a $(...) writes. The
+ * Objective-C runtime ends such a child when it first needs a class, as SystemInfo does to ask for the GPU, unless the
+ * program has the first of these sections, which says that its other threads leave the runtime alone. It is looked for
+ * only in a program with Objective-C in it, which is what the second says: version 0, and the flags every compiler sets. */
+__attribute__((used, section("__DATA,__objc_fork_ok"))) static const int kForkedChildMayUseObjc = 1;
+__attribute__((used, section("__DATA,__objc_imageinfo,regular,no_dead_strip"))) static const unsigned kObjcImageInfo[2] = {0, 64};
+#endif
+
 int main(int argc, char **argv) {
 #if defined(PSCAL_TARGET_IOS) && EXSH_HOST_TERMINAL
     if (hostBridgeWanted(argc, argv)) {
