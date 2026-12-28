@@ -1,0 +1,21 @@
+#!/usr/bin/env exsh
+# What `exec N< file` opened reaches a subshell, a pipeline's stages and a job, however many there are.
+dir=${TMPDIR:-/tmp}/exsh_many_fds.$$
+mkdir "$dir" || exit 1
+i=10
+while [ $i -lt 90 ]; do
+    echo "file $i" > "$dir/$i"
+    eval "exec $i< \"\$dir/$i\""
+    i=$((i+1))
+done
+( read x <&12; read y <&89; echo "subshell: $x, $y" )
+echo go | { read x <&50; echo "stage: $x"; }
+{ read x <&75; echo "job: $x" > "$dir/job"; } &
+wait
+cat "$dir/job"
+x=$(read y <&88; echo "$y")
+echo "substitution: $x"
+i=10
+while [ $i -lt 90 ]; do rm -f "$dir/$i"; i=$((i+1)); done
+rm -f "$dir/job"
+rmdir "$dir"

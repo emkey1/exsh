@@ -15,6 +15,7 @@
 #include "compiler/bytecode_link.h"
 #include <limits.h>
 #include "core/globals.h"
+#include "core/utils.h"
 #include "common/path_virtualization.h"
 
 #include <errno.h>
@@ -150,10 +151,12 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     if (!path || !*path) {
         return -1;
     }
-    char *source = shellLoadFile(path);
+    size_t length = 0;
+    char *source = pscalReadTextFile(path, &length);
     if (!source) {
         return -1;
     }
+    shellDropNulls(source, length);
 
     char **saved_params = gParamValues;
     int saved_count = gParamCount;
@@ -197,7 +200,7 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     const char *previous_arg0 = shellRuntimeGetArg0();
     char *saved_arg0 = previous_arg0 ? strdup(previous_arg0) : NULL;
     shellRuntimeSetArg0(path);
-    void *caller_calls = shellRuntimeCallStackPutAside();
+    void *caller = shellRuntimeCallerPutAside();
     shellRuntimeSetScriptName(path);
 
     ShellRunOptions opts = {0};
@@ -213,7 +216,7 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     int status = shellRunSource(source, path, &opts, &exit_requested);
     shellCwdScopeLeave(&cwd_scope);
 
-    shellRuntimeCallStackBack(caller_calls);
+    shellRuntimeCallerBack(caller);
     shellRuntimeSetArg0(saved_arg0);
     free(saved_arg0);
 
@@ -524,46 +527,6 @@ bool shellSymbolTableScopeIsActive(void) {
     return gShellSymbolTableDepth > 0;
 }
 
-char *shellLoadFile(const char *path) {
-    if (!path) {
-        return NULL;
-    }
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "Unable to open '%s': %s\n", path, strerror(errno));
-        return NULL;
-    }
-    /* To the end and not by its size, since a script can come from a pipe. */
-    size_t capacity = 4096;
-    size_t len = 0;
-    char *buffer = (char *)malloc(capacity);
-    while (buffer) {
-        size_t got = fread(buffer + len, 1, capacity - len - 1, f);
-        len += got;
-        if (got == 0) {
-            break;
-        }
-        if (len + 1 == capacity) {
-            capacity *= 2;
-            char *grown = (char *)realloc(buffer, capacity);
-            if (!grown) {
-                free(buffer);
-            }
-            buffer = grown;
-        }
-    }
-    if (!buffer || ferror(f)) {
-        int err = buffer ? errno : ENOMEM;
-        fclose(f);
-        free(buffer);
-        errno = err;
-        return NULL;
-    }
-    fclose(f);
-    buffer[len] = '\0';
-    return buffer;
-}
-
 /* `return 1 2` and the like drop what the shell last read, the rest of its line with it, and
  * it reads on from there. The whole text was compiled at once here, so what is left of it is
  * compiled again. A substitution is one command, and ends. */
@@ -577,6 +540,10 @@ static InterpretResult shellRunAfterDiscard(VM *vm, const ShellProgram *program,
         shellRuntimeUnwindRedirectScopes(redirect_scope_depth);
         if (options->inherit_locals) {
             shellRuntimeSetLastStatus(1);
+            break;
+        }
+        if (shellRuntimeLineInterrupted()) {
+            shellRuntimeSetLastStatus(128 + SIGINT);
             break;
         }
         int line = 0;
@@ -745,8 +712,7 @@ int shellRunSource(const char *source,
     ShellProgram *program = NULL;
     ShellSemanticContext sem_ctx;
     bool sem_ctx_initialized = false;
-    BytecodeChunk chunk;
-    bool chunk_initialized = false;
+    BytecodeChunk *chunk = NULL;
     /* eval, source and a trap work on the shell's own state and a script may call them in a loop,
      * where building and freeing a VM was 40% of an eval. They use the shell's pool, as functions do. */
     bool using_shared_vm = false;
@@ -822,26 +788,25 @@ int shellRunSource(const char *source,
         goto cleanup;
     }
 
-    initBytecodeChunk(&chunk);
-    chunk_initialized = true;
+    chunk = newBytecodeChunk();
     if (prompt_debug) {
         fprintf(stderr, "[shell-run] chunk-init\n");
     }
     bool used_cache = false;
     if (options->bundle) {
-        if (!pscalBundleLoadChunk(options->bundle, &chunk)) {
+        if (!pscalBundleLoadChunk(options->bundle, chunk)) {
             goto cleanup;
         }
         if (options->bundle->native_size > 0) {
             char native_err[512];
-            if (!vmNativeAttachEmbedded(&chunk, options->bundle->native_data, options->bundle->native_size,
+            if (!vmNativeAttachEmbedded(chunk, options->bundle->native_data, options->bundle->native_size,
                                         native_err, sizeof(native_err))) {
                 fprintf(stderr, "exsh: %s; running in the VM.\n", native_err);
             }
         }
         used_cache = true;
     } else if (!options->no_cache && !options->bundle_out && path && path[0]) {
-        used_cache = loadBytecodeFromCache(path, kShellCompilerId, options->frontend_path, NULL, 0, &chunk);
+        used_cache = loadBytecodeFromCache(path, kShellCompilerId, options->frontend_path, NULL, 0, chunk);
     }
 
     if (!used_cache) {
@@ -850,14 +815,14 @@ int shellRunSource(const char *source,
         if (options->is_substitution) {
             shellProgramMarkFileRead(program, options->runs_as_job);
         }
-        if (!shellCompile(program, &chunk)) {
+        if (!shellCompile(program, chunk)) {
             goto cleanup;
         }
         if (prompt_debug) {
             fprintf(stderr, "[shell-run] compile-done\n");
         }
         if (!options->no_cache && path && path[0]) {
-            saveBytecodeToCache(path, kShellCompilerId, &chunk);
+            saveBytecodeToCache(path, kShellCompilerId, chunk);
         }
         if (options->bundle_out) {
             /* What bash would only find on reaching it is an error here: there is no
@@ -865,18 +830,18 @@ int shellRunSource(const char *source,
             if (syntax_error_later) {
                 goto cleanup;
             }
-            bool written = pscalBundleWrite(options->bundle_out, path, &chunk, source, strlen(source));
+            bool written = pscalBundleWrite(options->bundle_out, path, chunk, source, strlen(source));
             if (written && options->build) {
                 /* Linked as loading the bundle will link it, then translated, compiled and appended. */
                 char link_err[256], lib[PATH_MAX + 64];
                 if (gPscalOptDisabled) {
                     fprintf(stderr, "exsh: --build: -O0 is not supported yet; use --bundle\n");
                     written = false;
-                } else if (!pscalLinkGlobalSlots(&chunk, link_err, sizeof(link_err))) {
+                } else if (!pscalLinkGlobalSlots(chunk, link_err, sizeof(link_err))) {
                     fprintf(stderr, "exsh: --build: failed to link global slots: %s\n", link_err);
                     written = false;
                 } else {
-                    written = vmNativeBuildLibrary(&chunk, procedure_table, !options->quiet, lib, sizeof(lib)) &&
+                    written = vmNativeBuildLibrary(chunk, procedure_table, !options->quiet, lib, sizeof(lib)) &&
                               pscalBundleAttachNative(options->bundle_out, lib);
                 }
                 if (!written) unlink(options->bundle_out);
@@ -886,12 +851,12 @@ int shellRunSource(const char *source,
         }
         if (!options->quiet) {
             fprintf(stderr, "Compilation successful. Bytecode size: %d bytes, Constants: %d\n",
-                    chunk.count, chunk.constants_count);
+                    chunk->count, chunk->constants_count);
         }
         if (options->dump_bytecode) {
             fprintf(stderr, "--- Compiling Shell Script to Bytecode ---\n");
             const char* disasm_name = path ? bytecodeDisplayNameForPath(path) : "script";
-            disassembleBytecodeChunk(&chunk, disasm_name, procedure_table);
+            disassembleBytecodeChunk(chunk, disasm_name, procedure_table);
             if (!options->dump_bytecode_only) {
                 fprintf(stderr, "\n--- executing Script with VM ---\n");
             }
@@ -899,11 +864,11 @@ int shellRunSource(const char *source,
     } else {
         if (!options->quiet) {
             fprintf(stderr, "Loaded cached bytecode. Bytecode size: %d bytes, Constants: %d\n",
-                    chunk.count, chunk.constants_count);
+                    chunk->count, chunk->constants_count);
         }
         if (options->dump_bytecode) {
             const char* disasm_name = path ? bytecodeDisplayNameForPath(path) : "script";
-            disassembleBytecodeChunk(&chunk, disasm_name, procedure_table);
+            disassembleBytecodeChunk(chunk, disasm_name, procedure_table);
             if (!options->dump_bytecode_only) {
                 fprintf(stderr, "\n--- executing Script with VM (cached) ---\n");
             }
@@ -947,6 +912,9 @@ int shellRunSource(const char *source,
             shellRuntimeContextResetReturnScope(vm_shell_ctx);
         }
         shellRuntimeContextSetTextDepth(vm_shell_ctx, shellRuntimeIsOutermostScript() ? 0 : 1);
+        if (options->is_substitution) {
+            shellRuntimeContextIsSubstitution(vm_shell_ctx);
+        }
         vm->frontendContext = vm_shell_ctx;
     }
     previous_thread_owner = gShellThreadOwnerVm;
@@ -964,9 +932,9 @@ int shellRunSource(const char *source,
     shellRuntimeDiscardBase(&discard_base);
     void *substitution_traps = options->inherit_locals ? shellRuntimeSubstitutionTrapsPutAside() : NULL;
     if (options->native && !options->bundle && !gPscalOptDisabled && vm->trace_head_instructions <= 0) {
-        vmNativePrepare(&chunk, procedure_table, !options->quiet);
+        vmNativePrepare(chunk, procedure_table, !options->quiet);
     }
-    InterpretResult result = interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
+    InterpretResult result = interpretBytecode(vm, chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
     left_stages = !options->share_runtime_context && shellRuntimeChunkLeftStages();
     /* At a prompt that waits for the line after: a known difference, listed in the release notes. */
     if (!options->keep_line_state) {
@@ -995,6 +963,7 @@ int shellRunSource(const char *source,
     /* A line at the prompt is not the end of a script: the prompt runs it when it ends. */
     should_run_exit_trap = !options->keep_line_state && shellRuntimeIsOutermostScript() &&
                            (!shellRuntimeIsInteractive() || exit_flag);
+    should_run_exit_trap = should_run_exit_trap || (options->is_substitution && shellRuntimeHasExitTrap());
     exit_code = (result == INTERPRET_OK) ? last_status : EXIT_FAILURE;
     if (syntax_error_later) {
         syntax_error_later = false;
@@ -1042,6 +1011,10 @@ cleanup:
         if (trap_exit_requested) {
             exit_code = shellRuntimeLastStatus();
         }
+    }
+    /* Where the signal itself does not end the process, it still says how the script ended. */
+    if (!options->keep_line_state && shellRuntimeIsOutermostScript() && shellRuntimeTakeLineInterrupt()) {
+        exit_code = 128 + SIGINT;
     }
     if ((exit_code != EXIT_SUCCESS || exit_flag) ) {
         char final_log[256];
@@ -1091,9 +1064,7 @@ cleanup:
     if (vm && !left_stages) {
         free(vm);
     }
-    if (chunk_initialized) {
-        freeBytecodeChunk(&chunk);
-    }
+    deleteBytecodeChunk(chunk);
     if (sem_ctx_initialized) {
         shellFreeSemanticContext(&sem_ctx);
     }

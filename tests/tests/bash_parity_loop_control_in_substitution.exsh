@@ -48,6 +48,13 @@ n=0; until [ $n -ge 2 ]; do n=$((n+1)); x=$(continue; echo not); echo "until [$x
 printf 'break\necho in-file\n' > brk.inc
 for i in 1 2; do x=$(. ./brk.inc; echo not); echo "src [$x] $? $i"; done
 for i in 1 2; do x=$(trap 'echo t' EXIT; break; echo not); echo "trap [$x] $? $i"; done
+for i in 1 2; do x=$(trap 'echo t' EXIT; for j in a b; do ! break 2; done; echo not); echo "trap2 [$x] $? $i"; done
+for i in 1 2; do x=$(trap 'echo t' EXIT; y=$(trap 'echo u' EXIT; break; echo in); echo "out [$y] $?"); echo "trap3 [$x] $? $i"; done
+
+# What stands around it still says how it went.
+for i in 1 2; do x=$(if ! break; then echo a; fi; echo not); echo "if [$x] $? $i"; done
+for i in 1 2; do x=$({ ! continue; } 2> err; echo not); echo "group [$x] $? $i"; done
+for i in 1 2; do x=$(case a in (a) ! eval break; esac; echo not); echo "case [$x] $? $i"; done
 
 # With no loop around it there is nothing to end: it says so and goes on.
 x=$(break 2>&1 >/dev/null | sed 's/.*: //'; echo not); echo "top [$x] $?"

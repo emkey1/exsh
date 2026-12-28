@@ -2,11 +2,16 @@
 #include "core/utils.h"
 #include "backend_ast/builtin.h"
 #include "shell/quote_markers.h"
-#include "shell/word_scan.h"
+#include "core/globals.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Said by a scan of an expansion, and picked up by the parser function that asked for it. */
+static PSCAL_THREAD_LOCAL bool gParserScanTooDeep = false;
+#define SHELL_SCAN_TOO_DEEP() (gParserScanTooDeep = true)
+#include "shell/word_scan.h"
 
 #define RULE_MASK_COMMAND_START (SHELL_LEXER_RULE_1 | SHELL_LEXER_RULE_7)
 #define RULE_MASK_COMMAND_CONTINUATION (SHELL_LEXER_RULE_7)
@@ -92,7 +97,7 @@ static bool tokenStartsCommand(const ShellToken *token);
 static ShellWord *parseWordToken(ShellParser *parser);
 static ShellRedirection *parseRedirection(ShellParser *parser, bool *strip_tabs_out);
 
-static void populateWordExpansions(ShellWord *word);
+static void populateWordExpansions(ShellParser *parser, ShellWord *word);
 static bool parseDollarCommandSubstitution(const char *text, size_t start, size_t *out_span,
                                            char **out_command);
 static bool parseBacktickCommandSubstitution(const char *text, size_t start, size_t *out_span,
@@ -420,6 +425,12 @@ static void parserSyntaxError(ShellParser *parser, int line, int status, const c
     parser->panic_mode = true;
 }
 
+static void parserNestedTooDeeply(ShellParser *parser, int line) {
+    if (!parser->had_error) {
+        parserSyntaxError(parser, line, 2, "syntax error: %s", PSCAL_NESTED_TOO_DEEPLY);
+    }
+}
+
 /* The current token can't stand here. A bash reads a line at a time and shows the one it is on;
  * text that ran out is not wrong, and more of it may come at a prompt. */
 static void parserUnexpectedToken(ShellParser *parser) {
@@ -428,6 +439,10 @@ static void parserUnexpectedToken(ShellParser *parser) {
     }
     const ShellLexer *lexer = &parser->lexer;
     const ShellToken *token = &parser->current;
+    if (lexer->too_deep) {
+        parserNestedTooDeeply(parser, lexer->unterminated_line);
+        return;
+    }
     if (lexer->unterminated_closer) {
         char closer[2] = {lexer->unterminated_closer, '\0'};
         parser->incomplete = true;
@@ -1338,7 +1353,7 @@ static void parseDoubleBracketWords(ShellParser *parser, ShellCommand *command) 
         }
         ShellWord *word = parseWordToken(parser);
         if (word) {
-            populateWordExpansions(word);
+            populateWordExpansions(parser, word);
             shellCommandAddWord(command, word);
         }
         if (closing) {
@@ -1390,7 +1405,7 @@ static ShellCommand *parseSimpleCommand(ShellParser *parser) {
             }
             ShellWord *word = parseWordToken(parser);
             if (word) {
-                populateWordExpansions(word);
+                populateWordExpansions(parser, word);
                 shellCommandAddWord(command, word);
                 seen_word = true;
             }
@@ -1427,10 +1442,20 @@ static ShellCommand *parseSimpleCommand(ShellParser *parser) {
     return command;
 }
 
+/* The code generator goes over the same levels next, and of all that do it takes the most stack:
+ * 1.8 KB for each. */
+#define SHELL_STACK_A_LEVEL ((size_t)2560)
+
+/* Every level of `{`, `(`, `if` and the like comes through here. */
 static ShellCommand *parseCompoundCommand(ShellParser *parser) {
     if (!parser) {
         return NULL;
     }
+    if (pscalStackLacks(parser->nesting * SHELL_STACK_A_LEVEL)) {
+        parserNestedTooDeeply(parser, parser->current.line);
+        return NULL;
+    }
+    parser->nesting++;
     ShellCommand *command = NULL;
     switch (parser->current.type) {
         case SHELL_TOKEN_LBRACE:
@@ -1457,6 +1482,7 @@ static ShellCommand *parseCompoundCommand(ShellParser *parser) {
         default:
             break;
     }
+    parser->nesting--;
 
     if (!command) {
         return NULL;
@@ -1609,7 +1635,15 @@ static ShellCommand *parseIfClause(ShellParser *parser) {
     parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
     parserRequireCommand(parser, then_block);
     if (parser->current.type == SHELL_TOKEN_ELIF) {
-        ShellCommand *elif_cmd = parseIfClause(parser);
+        /* In the tree each `elif` is an `if` inside the one before it. */
+        ShellCommand *elif_cmd = NULL;
+        if (pscalStackLacks(parser->nesting * SHELL_STACK_A_LEVEL)) {
+            parserNestedTooDeeply(parser, parser->current.line);
+        } else {
+            parser->nesting++;
+            elif_cmd = parseIfClause(parser);
+            parser->nesting--;
+        }
         else_block = shellCreateProgram();
         shellProgramAddCommand(else_block, elif_cmd);
     } else if (parser->current.type == SHELL_TOKEN_ELSE) {
@@ -1755,7 +1789,7 @@ static ShellCommand *parseForClause(ShellParser *parser) {
                parser->current.type == SHELL_TOKEN_NAME || parser->current.type == SHELL_TOKEN_PARAMETER) {
             ShellWord *word = parseWordToken(parser);
             if (word) {
-                populateWordExpansions(word);
+                populateWordExpansions(parser, word);
                 if (!parserWordArrayAppend(&value_words, word)) {
                     shellFreeWord(word);
                     parserWordArrayFree(&value_words);
@@ -1836,6 +1870,18 @@ static ShellCommand *parseCaseClause(ShellParser *parser) {
             return NULL;
         }
         parserScheduleRuleMask(parser, RULE_MASK_CASE_PATTERN);
+        ShellLexer *lexer = &parser->lexer;
+        if (parser->current.type == SHELL_TOKEN_BANG ||
+            (lexer->pos > lexer->token_start && lexer->pos < lexer->length && lexer->src[lexer->pos] == '(' &&
+             strchr("@?*+", lexer->src[lexer->pos - 1]))) {
+            /* `!(a)` and `+()` are read again, as the patterns they are here: elsewhere the first starts
+             * with the word `!`, and the second is the head of a function. */
+            lexer->pos = lexer->token_start;
+            lexer->line = parser->current.line;
+            lexer->column = parser->current.column;
+            shellParserAdvance(parser);
+            parserScheduleRuleMask(parser, RULE_MASK_CASE_PATTERN);
+        }
         if (parser->current.type == SHELL_TOKEN_LPAREN) {
             shellParserAdvance(parser);
             parserScheduleRuleMask(parser, RULE_MASK_CASE_PATTERN);
@@ -1845,7 +1891,7 @@ static ShellCommand *parseCaseClause(ShellParser *parser) {
         while (!parser->had_error) {
             ShellWord *pattern = parseWordToken(parser);
             if (pattern) {
-                populateWordExpansions(pattern);
+                populateWordExpansions(parser, pattern);
                 shellCaseClauseAddPattern(clause, pattern);
             }
             if (!shellParserMatch(parser, SHELL_TOKEN_PIPE)) {
@@ -2142,7 +2188,7 @@ static ShellRedirection *parseRedirection(ShellParser *parser, bool *strip_tabs_
     if (!target) {
         return NULL;
     }
-    populateWordExpansions(target);
+    populateWordExpansions(parser, target);
 
     const char *io_number_text = io_number_copy ? io_number_copy : number_token.lexeme;
     ShellRedirection *redir = shellCreateRedirection(type, io_number_text, target, number_token.line,
@@ -2281,16 +2327,17 @@ static char *normalizeBacktickCommand(const char *command, size_t len) {
     return shrunk ? shrunk : out;
 }
 
-static void populateWordExpansions(ShellWord *word) {
+static void populateWordExpansions(ShellParser *parser, ShellWord *word) {
     if (!word || !word->text) {
         return;
     }
+    gParserScanTooDeep = false;
     const char *text = word->text;
     size_t len = strlen(text);
     size_t i = 0;
     bool in_single = false;
     bool in_double = false;
-    while (i < len) {
+    while (i < len && !gParserScanTooDeep) {
         char c = text[i];
         /* Expansion skips these, so one recorded here would hold up the real ones after it. */
         if (c == SHELL_QUOTE_MARK_SINGLE) {
@@ -2384,5 +2431,9 @@ static void populateWordExpansions(ShellWord *word) {
             }
         }
         i++;
+    }
+    /* The lexer has read this same text, a little higher up on the stack. */
+    if (gParserScanTooDeep) {
+        parserNestedTooDeeply(parser, word->line);
     }
 }

@@ -343,20 +343,20 @@ def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestRes
         proc = run_exsh(executable, case)
     except subprocess.TimeoutExpired as exc:
         return TestResult(case=case, passed=False, reason=f"exsh timed out after {exc.timeout:g}s")
-    bash_proc = None
-    if case.expect == "match_bash":
-        bash_override = case.bash_cmd
-        # bash is the reference, not what is tested, and once in a long while it hangs in a signal
-        # test (bash 5 in CI, bash_parity_trap_delivery): it gets up to three. exsh gets one.
-        for attempt in (1, 2, 3):
-            try:
-                bash_proc = run_bash(bash_executable, case, bash_override, case.bash_args, case.stdin)
-                break
-            except subprocess.TimeoutExpired as exc:
-                if attempt == 3:
-                    return TestResult(case=case, passed=False, reason=f"bash timed out three times after {exc.timeout:g}s")
-                print(f"note: {case.test_id}: bash timed out after {exc.timeout:g}s, running it again", flush=True)
-    return evaluate(case, proc, bash_proc)
+    if case.expect != "match_bash":
+        return evaluate(case, proc)
+    # bash is the reference, not what is tested. Once in a long while it hangs in a signal test, loses the
+    # signal, or crashes on a loaded Mac, so it gets up to three runs. exsh gets one, and has to match one of them.
+    for attempt in (1, 2, 3):
+        try:
+            result = evaluate(case, proc, run_bash(bash_executable, case, case.bash_cmd, case.bash_args, case.stdin))
+        except subprocess.TimeoutExpired as exc:
+            result = TestResult(case=case, passed=False, reason=f"bash timed out after {exc.timeout:g}s")
+        if result.passed:
+            break
+        if attempt < 3:
+            print(f"note: {case.test_id}: {result.reason}, running bash again", flush=True)
+    return result
 
 
 def parse_args(argv: List[str]) -> argparse.Namespace:

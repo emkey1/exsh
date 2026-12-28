@@ -1,0 +1,26 @@
+#!/usr/bin/env exsh
+# $$ is the number of the script's shell in every place it is written.
+d="${TMPDIR:-/tmp}/exsh_parity_shell_number.$$"
+mkdir -p "$d" || exit 1
+shell=$$
+say() {
+    if [ "$2" = "$shell" ]; then echo "$1: the shell"; else echo "$1: another"; fi
+}
+
+say plain "$(echo $$)"
+f() { say "function" "$$"; say "in a function" "$(echo $$)"; }
+f
+eval 'say "eval" "$$"; say "in eval" "$(echo $$)"'
+printf 'say "sourced" "$$"\nsay "in a sourced file" "$(echo $$)"\n' > "$d/part"
+. "$d/part"
+( say "subshell" "$$"; say "in a subshell" "$(echo $$)" )
+{ say "stage" "$$"; say "in a stage" "$(echo $$)"; } | cat
+say "in backquotes" "`echo $$`"
+g() { echo $$; }
+say "in a substitution's function" "$(g)"
+say "in a substitution's eval" "$(eval 'echo $$')"
+cat <<E
+$(say "here-document" "$(echo $$)")
+E
+( [ "$BASHPID" = "$$" ] || echo "a subshell has a number of its own" )
+rm -r "$d"

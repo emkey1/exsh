@@ -1,0 +1,69 @@
+#!/usr/bin/env exsh
+# A signal that only the job in the foreground gets, as from Ctrl-C under `set -m`, where the job has a group
+# of its own. INT ends the script too, or with a trap for it the rest of the line, and the trap doesn't run;
+# QUIT and TERM are a status and nothing more. A session of its own, for what it ignored on entry.
+if [ "${1:-}" != in-session ]; then
+    if perl -e 'exit 0' 2>/dev/null; then
+        set -- $(ps -o args= -p $$)
+        if [ "$1" = "$0" ]; then
+            # A bundled script is its own executable, with no interpreter in front:
+            # it starts again alone, and runs its scripts with exsh by name.
+            set -- "$0" in-session exsh
+        else
+            set -- "$1" "$0" in-session "$1"
+        fi
+        exec perl -e 'use POSIX; POSIX::setsid(); $SIG{$_} = "DEFAULT" for qw(INT QUIT TERM TSTP); exec @ARGV or exit 126' \
+            "$@"
+    fi
+    case "${RUN_VPROC_TESTS:-}:$BASH_VERSION" in
+        1:*-exsh*) ;;
+        *) exit 77 ;;
+    esac
+fi
+shell=${2:-sh}
+
+# What bash says about a job it lost differs between its versions.
+exec 2> /dev/null
+
+d="${TMPDIR:-/tmp}/exsh-job-signal.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+ulimit -c 0
+set -m
+n=0
+
+wait_for() {
+    w=0
+    while [ ! -e "$1" ] && [ "$w" -lt 300 ]; do
+        sleep 0.01
+        w=$((w + 1))
+    done
+}
+
+# In LINE, JOB is a command that says its number and sleeps.
+job="sh -c 'echo \$\$ > pid; exec sleep 5'"
+job_alone() {
+    for s in INT QUIT TERM; do
+        n=$((n + 1))
+        rm -f pid
+        printf 'set -m\n%s\necho "next $?"\n' "${2//JOB/$job}" > "s$n"
+        "$shell" "s$n" > "out$n" &
+        j=$!
+        wait_for pid
+        while [ ! -s pid ]; do sleep 0.01; done
+        sleep 0.1
+        kill -"$s" "$(cat pid)"
+        wait "$j"
+        printf '%s %s rc=%s [%s]\n' "$1" "$s" "$?" "$(tr '\n' '|' < "out$n")"
+    done
+}
+job_alone alone 'JOB; echo "after $?"'
+job_alone alone_trap 'trap "echo trap" INT QUIT TERM; JOB; echo "after $?"'
+job_alone alone_loop 'for i in 1 2; do JOB; echo "l$i $?"; break; done; echo "after $?"'
+job_alone alone_loop_trap 'trap "echo trap" INT QUIT TERM; for i in 1 2; do JOB; echo "l$i $?"; break; done; echo "after $?"'
+job_alone alone_function_trap 'trap "echo trap" INT QUIT TERM; f() { JOB; echo "f $?"; }; f; echo "after $?"'
+job_alone alone_exit_trap 'trap "echo bye" EXIT; JOB; echo "after $?"'
+
+cd /
+rm -rf "$d"

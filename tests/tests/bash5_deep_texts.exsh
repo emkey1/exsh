@@ -1,0 +1,25 @@
+#!/usr/bin/env exsh
+# Things inside one another that are deeper than most scripts have them, and must still be right.
+n() { local i t=$2; for ((i = 0; i < $1; i++)); do t="$3$t$4"; done; eval "$t"; }
+n 20 'echo 1' 'echo $(case x in x) ' ';; esac)'
+n 30 'echo 2' 'echo $(' ')'
+n 30 'echo 3' 'cat <(' ')'
+n 200 'echo 4' 'if true; then ' '; fi'
+n 200 'echo 5' '{ ' '; }'
+n 100 'echo 6' 'for i in 1; do ' '; done'
+n 100 'echo 7' 'while true; do ' '; break; done'
+n 30 'echo 8' '(' ')'
+t=1; for ((i = 0; i < 30; i++)); do t="\$(($t))"; done; eval "echo 9 $t"
+t=1; for ((i = 0; i < 100; i++)); do t="($t+1)"; done; echo "10 $(($t))"
+t=y; for ((i = 0; i < 100; i++)); do t="\${nosuch:-$t}"; done; eval "echo 11 $t"
+t=b; for ((i = 0; i < 40; i++)); do t="{a,$t}"; done; set -- $(eval "echo $t"); echo "12 $#"
+t=; for ((i = 0; i < 101; i++)); do t="$t! "; done; eval "[[ $t x ]]"; echo "13 $?"; eval "[ $t x ]"; echo "14 $?"
+t='if false; then echo no'; for ((i = 0; i < 300; i++)); do t="$t; elif false; then echo no"; done; eval "$t; else echo 15; fi"
+t=a; for ((i = 0; i < 30; i++)); do t="@($t)"; done; shopt -s extglob; case a in $t) echo 16;; esac
+f() { [ $1 -eq 0 ] && echo "17 done" || f $(($1 - 1)); }; f 200
+g() { [ $1 -eq 0 ] && echo "18 done" || eval "g $(($1 - 1))"; }; g 100
+t='echo 19'; for ((i = 0; i < 30; i++)); do t="case x in (x) $t;; esac"; done; eval "echo \$($t)"
+t='echo 20'; for ((i = 0; i < 30; i++)); do t="case x in x) $t;; esac"; done; eval "echo \$($t)"
+t=; for ((i = 0; i < 40; i++)); do t="\$(($t"; done; (eval "echo $t 1") 2>/dev/null; echo "21 $?"
+t=; for ((i = 0; i < 40; i++)); do t="\${x:-$t"; done; (eval "echo $t 1") 2>/dev/null; echo "22 $?"
+t=; for ((i = 0; i < 40; i++)); do t="$t\$(( \$( "; done; (eval "echo $t 1") 2>/dev/null; echo "23 $?"

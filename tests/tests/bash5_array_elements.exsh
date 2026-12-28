@@ -1,0 +1,36 @@
+#!/usr/bin/env exsh
+# An array's name alone is its first element, wherever a variable is set or read. Every one of these
+# used to throw the other elements away, and $x of an array with gaps gave the first it had.
+d=(1 2 3); d=5; echo "1 ${d[@]}"
+read d <<< 6; echo "2 ${d[@]}"
+for d in 7 8; do :; done; echo "3 ${d[@]}"
+((d=9)); echo "4 ${d[@]}"; ((d++)); echo "5 ${d[@]}"
+printf -v d %s x; echo "6 ${d[@]}"
+declare d=y; echo "7 ${d[@]}"
+export d=z; echo "8 ${d[@]}"
+d+=w; echo "9 ${d[@]}"
+d=; echo "10 [${d[@]}] ${#d[@]}"; : ${d:=v}; echo "11 ${d[@]}"
+i=(1 2); declare -i i; i=3+4; echo "12 ${i[@]}"; i+=1; echo "13 ${i[@]}"
+n=(1 2); mapfile -t n <<< $'p\nq\nr'; echo "14 ${n[@]}"
+g=([2]=c [5]=f); echo "15 [$g] [${g-unset}] ${!g[@]}"
+declare -A m=([a]=1 [b]=2); echo "16 [$m] ${#m[@]}"; m=s; echo "17 $m ${m[0]} ${#m[@]}"
+s=(a b c); s[1]=; echo "18 [${s[1]}] ${#s[@]}"; echo "19 ${s-u} ${s[9]-u} ${s:+w}"; s=("" b); echo "20 [${s-u}] [${s:-u}]"
+# A variable that is no array becomes one, with its value as the first element.
+v=1; v[1]=2; echo "21 ${v[@]}"; w=1; w[0]=3; echo "22 ${w[@]}"; u=; u[2]=x; echo "23 ${!u[@]}"
+export y=7; y[1]=8; echo "24 ${y[@]}"; unset z; z[2]=x; echo "25 ${!z[@]} / ${z[0]-unset}"
+declare -i q=5; q[1]=2+2; echo "26 ${q[@]}"
+# A function's own array is not the one outside.
+d=(8 2 3)
+k() { local -a d=(4 5); d[1]=0; echo "27 ${d[@]}"; m; echo "28 ${d[@]}"; }; m() { d[0]=9; echo "29 ${d[@]}"; }; k; echo "30 ${d[@]}"; m; echo "31 ${d[@]}"
+k() { local d; d[2]=x; echo "32 ${!d[@]} ${d[@]}"; }; k; echo "33 ${d[@]}"
+k() { local d; d=5; echo "34 ${d[@]}"; }; k; echo "35 ${d[@]}"
+k() { local d=7; d+=1; read d <<< 9; echo "36 ${d[@]} ${#d[@]}"; }; k; echo "37 ${d[@]}"
+k() { local -a d=(4 5); d=0; echo "38 ${d[@]}"; unset "d[0]"; echo "39 [$d] ${d[@]}"; }; k; echo "40 ${d[@]}"
+k() { local d=(4 5); unset d; echo "41 [${d[@]}]"; }; k; echo "42 ${d[@]}"
+k() { local d=(4 5); d+=(6); echo "43 ${d[@]}"; }; k; echo "44 ${d[@]}"
+k() { d[1]=7; ( d[1]=0; echo "45 ${d[@]}" ); echo "46 ${d[@]}" | cat; }; k; echo "47 ${d[@]}"
+echo x | while read l; do d[0]=pipe; done; echo "48 ${d[@]}"
+k() { local i; for i in 1 2 3; do local a; a[i]=$i; done; echo "49 ${a[@]}"; }; k; echo "50 [${a[@]}]"
+k() { local v=1; v[1]=2; echo "51 ${v[@]}"; }; unset v; k; echo "52 [$v]"
+d=x env | grep '^d='; echo "53 ${d[@]}"
+i=(1 2 3); sleep 0 & wait -p i $!; echo "54 ${#i[@]} ${!i[@]}"

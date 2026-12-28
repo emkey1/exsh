@@ -1,0 +1,47 @@
+#!/usr/bin/env exsh
+# An EXIT trap set inside $( ) runs when the substitution ends, and what it prints is part of the value.
+# It never ran, so the temporary file it should remove stayed for good.
+d="${TMPDIR:-/tmp}/exsh-substitution-exit-trap.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+
+x=$( trap 'echo bye' EXIT; echo body ); echo "1 [$x] $?"
+x=$( trap 'echo bye >&2' EXIT; echo body ) 2> e; echo "2 [$x] $?"
+x=$( trap 'echo bye' EXIT; echo body; exit 3 ); echo "3 [$x] $?"
+x=$( trap 'echo bye; exit 5' EXIT; echo body ); echo "4 [$x] $?"
+x=$( trap 'echo bye $?' EXIT; false ); echo "5 [$x] $?"
+x=$( trap 'echo in' EXIT; y=$( trap 'echo inner' EXIT; echo b ); echo "<$y>" ); echo "6 [$x] $?"
+x=$( f() { trap 'echo from f' EXIT; echo f; }; f; echo g ); echo "7 [$x] $?"
+x=$( trap 'echo one' EXIT; trap 'echo two' EXIT; echo b ); echo "8 [$x] $?"
+x=$( trap 'echo no' EXIT; trap - EXIT; echo b ); echo "9 [$x] $?"
+x=`trap 'echo bye' EXIT; echo body`; echo "10 [$x] $?"
+echo "11 $(trap 'echo bye' EXIT; echo body) $?"
+x=$( set -e; trap 'echo bye' EXIT; false; echo no ); echo "12 [$x] $?"
+x=$( trap 'echo bye' EXIT; echo ${nope:?gone} ) 2> /dev/null; echo "13 [$x] $?"
+x=$( trap 'echo bye' EXIT; exec echo execd ); echo "14 [$x] $?"
+x=$( trap 'echo bye' EXIT; { echo in; exit 3; } > f ); echo "15 [$x] $? $(cat f)"
+x=$( trap 'echo bye' EXIT; eval 'exit 4' ); echo "16 [$x] $?"
+x=$( trap 'echo bye' EXIT; exec nosuchcommand 2> /dev/null ); echo "17 [$x] $?"
+x=$( trap 'echo bye' EXIT; ( echo sub; exit 2 ) ); echo "18 [$x] $?"
+x=$( ( trap 'echo bye' EXIT; echo sub; exit 2 ) ); echo "19 [$x] $?"
+x=$( trap 'echo bye' EXIT; echo a | cat ); echo "20 [$x] $?"
+v=1; x=$( trap 'v=2; echo $v' EXIT; v=5 ); echo "21 [$x] $v"
+x=$( : > t; trap 'rm -f t' EXIT; echo t ); [ -e "$x" ] && echo "22 left" || echo "22 gone"
+for i in $(trap 'echo z' EXIT; echo 1 2); do echo "23 $i"; done
+cat <<X
+24 $(trap 'echo here' EXIT; echo doc)
+X
+(( $(trap 'echo 4' EXIT; exit) == 4 )) && echo "25 ok"
+echo "26 ${nope:-$(trap 'echo dflt' EXIT)}"
+cat <(trap 'echo bye' EXIT; echo body); echo "27 $?"
+
+# The trap of the shell around it is not the substitution's.
+trap 'echo outer; cd /; rm -rf "$d"' EXIT
+x=$( trap 'echo bye' EXIT; echo body ); echo "28 [$x] $?"
+x=$( echo nothing ); echo "29 [$x]"
+x=$( exit 3 ); echo "30 [$x] $?"
+x=$( set -e; false ); echo "31 [$x] $?"
+x=$( exec echo hi ); echo "32 [$x] $?"
+x=$( trap - EXIT; trap -p EXIT; echo d ); echo "33 [$x] $?"
+exit 9

@@ -1,0 +1,6 @@
+#!/usr/bin/env exsh
+# Blanks may stand on both sides of a number that test compares. Those after it used to be refused.
+for n in " 5" "5 " " 5 " "	5	" "+5" "- 5" "5x" "5 5" " " ""; do
+  [ "$n" -eq 5 ] 2>/dev/null; a=$?; test "$n" -gt 4 2>/dev/null; b=$?; [ 5 -le "$n" ] 2>/dev/null; echo "[$n] $a $b $?"
+done
+n=" 5 "; [[ $n -eq 5 ]] && echo "in [["; if [ "$n" -eq 5 ]; then echo "in if"; fi; while [ "$n" -eq 5 ]; do echo "in while"; break; done

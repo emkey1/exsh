@@ -1,0 +1,17 @@
+#!/usr/bin/env exsh
+# A program or a file with a NUL in its first line is no script, and says so. A NUL further on is passed
+# over. Such files used to run as scripts, or to end at the NUL without a word. (After several NULs on
+# end bash 5.2 loses the rest of a file it sources. exsh doesn't.)
+d="${TMPDIR:-/tmp}/exsh_no_text.$$"; mkdir -p "$d/folder"; cd "$d"
+printf '\0echo hi\n' > first; printf '\177ELF\necho hi\n' > elf; printf 'echo a\0b\n' > line1; printf 'echo a\necho b\0c\n' > line2
+printf '#!/bin/sh\necho a\necho b\0c\n' > line3; printf 'x=a\0b; echo "${#x}"\n' > value; printf '\0\0\0' > only; : > empty; printf 'echo caf\303\251\n' > bytes
+{ echo 'echo start'; printf 'echo q'; head -c 9 /dev/zero; printf 'z\n'; echo 'echo end'; } > n9
+{ echo 'echo start'; printf 'echo q'; head -c 3000 /dev/zero; printf 'z\n'; echo 'echo end'; } > n3000
+chmod +x *
+for f in first elf line1 line2 line3 value only empty bytes n9 n3000 folder; do
+  exsh ./$f > out 2> err; echo "$f: $? $(tr '\n' '|' < out) $(sed 's/.*: //' err)"
+  exsh -c "./$f" > out 2> err; echo "  a command: $? $(tr '\n' '|' < out)"
+  exsh -c "source ./$f" > out 2>/dev/null; echo "  source: $? $(tr '\n' '|' < out)"
+  [ -f $f ] && { exsh < $f > out 2>/dev/null; echo "  stdin: $? $(tr '\n' '|' < out)"; }
+done
+cd /; rm -r "$d"

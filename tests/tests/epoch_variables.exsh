@@ -1,0 +1,8 @@
+#!/usr/bin/env exsh
+# EPOCHSECONDS and EPOCHREALTIME: the time now, whole and with six digits.
+a=$(date +%s); b=$EPOCHSECONDS; c=$EPOCHREALTIME; d=$(date +%s)
+[ "$a" -le "$b" ] && [ "$b" -le "$d" ] && echo "seconds"
+[[ $c =~ ^[0-9]+\.[0-9]{6}$ ]] && [ "$a" -le "${c%.*}" ] && [ "${c%.*}" -le "$d" ] && echo "microseconds"
+s=$EPOCHREALTIME; sleep 0.2; e=$EPOCHREALTIME; u=$((10#${e/./} - 10#${s/./}))
+[ $u -ge 200000 ] && [ $u -lt 5000000 ] && echo "goes on"
+EPOCHSECONDS=5; [ $EPOCHSECONDS -ge $a ] && echo "cannot be set"

@@ -6,7 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static bool gShellSemanticsSuppressWarnings = false;
+static PSCAL_THREAD_LOCAL bool gShellSemanticsSuppressWarnings = false;
 
 void shellSemanticsSetWarningSuppressed(bool suppressed) {
     gShellSemanticsSuppressWarnings = suppressed;

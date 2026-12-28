@@ -43,6 +43,7 @@ void shellHistoryLoadFromFile(void);
 #include "backend_ast/builtin.h"
 #include "ext_builtins/register.h"
 #include "core/globals.h"
+#include "core/utils.h"
 #include "vm/vm.h"
 #include "vm/vm_fx_policy.h"
 #include "ext_builtins/plugin_loader.h"
@@ -772,7 +773,6 @@ static void interactiveSigintHandler(int signo) {
     interactiveRestoreTerminal();
 #if defined(PSCAL_TARGET_IOS)
     if (signo == SIGINT) {
-        pscalRuntimeRequestSigint();
         return;
     }
 #endif
@@ -866,7 +866,7 @@ static char *readStreamFd(int fd) {
         }
         length += (size_t)read_count;
     }
-    buffer[length] = '\0';
+    shellDropNulls(buffer, length);
     return buffer;
 }
 
@@ -1065,11 +1065,14 @@ static bool shellRunStartupConfig(const ShellRunOptions *base_options, int *out_
         free(rc_path);
         return false;
     }
-    char *source = shellLoadFile(rc_path);
+    size_t source_length = 0;
+    char *source = pscalReadTextFile(rc_path, &source_length);
     if (!source) {
+        fprintf(stderr, "exsh: %s: %s\n", rc_path, strerror(errno));
         free(rc_path);
         return false;
     }
+    shellDropNulls(source, source_length);
     if (source[0] == '#' && source[1] == '!') {
         const char *line_end = strchr(source, '\n');
         size_t line_len = line_end ? (size_t)(line_end - source) : strlen(source);
@@ -2866,7 +2869,11 @@ static bool interactiveCollectPathExecutables(const char *prefix,
                     break;
                 }
             }
+#if defined(PSCAL_TARGET_IOS)
+            pscalPathVirtualized_closedir(d);
+#else
             closedir(d);
+#endif
         }
         dir = strtok_r(NULL, ":", &saveptr);
     }
@@ -2929,7 +2936,7 @@ static bool interactiveCollectPathExecutables(const char *prefix,
                     break;
                 }
             }
-            closedir(d);
+            pscalPathVirtualized_closedir(d);
         }
     }
 #endif
@@ -3809,13 +3816,9 @@ static char *readInteractiveLine(const char *prompt,
                                      &displayed_prompt_lines);
             shellWriteStdoutStr("^C\n");
             gInteractiveLineDrawn = false;
-#if defined(PSCAL_TARGET_IOS)
-            /* Never raise host SIGINT on iOS; it can hit app threads. */
             shellRuntimeSetPromptStatus(128 + SIGINT);
             /* The key ends here. Left raised, it would stop the next command. */
-            pscalRuntimeConsumeSigint();
-            pscalRuntimeClearInterruptFlag();
-#endif
+            shellRuntimeForgetInterrupt();
             if (out_interrupted) {
                 interrupted = true;
                 break;
@@ -4657,8 +4660,7 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         shellEnsureSelfVprocActive();
         shellSyncWindowVariables();
 #endif
-        pscalRuntimeConsumeSigint();
-        pscalRuntimeClearInterruptFlag();
+        shellRuntimeForgetInterrupt();
         shellRuntimeEnsureStandardFds();
         shellRuntimeRestoreForeground();
         if (pscalRuntimeStdinIsInteractive()) {
@@ -4807,12 +4809,9 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         }
         shellRuntimeRecordHistory(line);
         bool exit_requested = false;
-        /* An interrupt noted while this shell sat at its prompt was never this line's: the
-         * flags are the whole app's, and another tab's Ctrl-C or close raises them. Left up,
-         * they ended this command before it ran (an `exit` typed after a tab closed did
-         * nothing). A Ctrl-C at this prompt is the editor's, which has dealt with it. */
-        pscalRuntimeConsumeSigint();
-        pscalRuntimeClearInterruptFlag();
+        /* An interrupt noted while this shell sat at its prompt was never this line's. A Ctrl-C at
+         * this prompt is the editor's, which has dealt with it. */
+        shellRuntimeForgetInterrupt();
         /* A command gets the terminal as it is anywhere else: line mode with echo, ISIG on,
          * Ctrl-D as end of file, and raw mode only if it asks. A tab's terminal turns Ctrl-C
          * and Ctrl-Z into signals to the foreground group itself, as Linux's line discipline
@@ -4824,6 +4823,9 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         if (shellRuntimeConsumeExitRequested()) {
             exit_requested = true;
             last_status = shellRuntimeLastStatus();
+        }
+        if (shellRuntimeTakeLineInterrupt()) {
+            last_status = 128 + SIGINT;
         }
         shellRuntimeSetPromptStatus(last_status);
         free(expanded_tilde);
@@ -5032,11 +5034,11 @@ int exsh_main(int argc, char **argv) {
     bool saved_positional_owned = false;
     char *saved_arg0 = NULL;
     ShellCwdScope cwd_scope = {0};
-    void *caller_calls = NULL;
+    void *caller = NULL;
     if (nested) {
         const char *caller_arg0 = shellRuntimeGetArg0();
         saved_arg0 = caller_arg0 ? strdup(caller_arg0) : NULL;
-        caller_calls = shellRuntimeCallStackPutAside();
+        caller = shellRuntimeCallerPutAside();
         gParamValuesOwned = false;
         saved_positional_owned = shellRuntimeExchangePositionalOwned(false);
         gShellNestedDepth++;
@@ -5054,7 +5056,7 @@ int exsh_main(int argc, char **argv) {
             shellRuntimeSetInteractive(saved_interactive); \
             shellRuntimeSetArg0(saved_arg0);           \
             free(saved_arg0);                          \
-            shellRuntimeCallStackBack(caller_calls);   \
+            shellRuntimeCallerBack(caller);            \
             gShellNestedDepth--;                       \
         } else {                                       \
             shellTeardownSelfVproc(__exsh_rc);         \
@@ -5332,11 +5334,20 @@ int exsh_main(int argc, char **argv) {
                 EXSH_RETURN(vmExitWithCleanup(EXIT_FAILURE));
             }
         } else {
-            src = shellLoadFile(path);
+            size_t length = 0;
+            src = pscalReadTextFile(path, &length);
+            if (src && shellTextLooksBinary(src, length, 80)) {
+                fprintf(stderr, "exsh: %s: cannot execute binary file\n", path);
+                free(src);
+                EXSH_RETURN(126);
+            }
+            if (src) shellDropNulls(src, length);
         }
         if (!src) {
             /* As a shell reports a script it could not find or could not read. */
-            EXSH_RETURN(errno == ENOENT ? 127 : (errno != 0 ? 126 : EXIT_FAILURE));
+            int error = errno;
+            fprintf(stderr, "exsh: %s: %s\n", path, strerror(error));
+            EXSH_RETURN(error == ENOENT ? 127 : 126);
         }
         if (arg_start_index < argc) {
             gParamCount = argc - arg_start_index;
@@ -5622,6 +5633,7 @@ static void *shellRunSessionThread(void *arg) {
     int kernel_pid = vprocEnsureKernelPid();
     VProcSessionStdio *session_stdio = vprocSessionStdioCreate();
     if (!session_stdio) {
+        vprocSessionPtyUnregister(ctx->session_id);
         shellCloseSessionFds(ctx);
         shellSessionNotifyExit(ctx->session_id, status);
         shellFreeArgv(ctx->argv, ctx->argc);
@@ -5793,6 +5805,7 @@ int PSCALRuntimeCreateShellSession(int argc,
     if (PSCALRuntimeRegisterSessionContext) {
         PSCALRuntimeRegisterSessionContext(session_id);
     }
+    vprocSessionPtyRegister(session_id, pty_slave, pty_master);
 
     pthread_t thread;
     pthread_attr_t attr;
@@ -5808,6 +5821,7 @@ int PSCALRuntimeCreateShellSession(int argc,
         if (PSCALRuntimeUnregisterSessionContext) {
             PSCALRuntimeUnregisterSessionContext(session_id);
         }
+        vprocSessionPtyUnregister(session_id);
         shellFreeArgv(ctx->argv, ctx->argc);
         shellCloseSessionFds(ctx);
         free(ctx);

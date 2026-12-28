@@ -7,6 +7,7 @@
 #include "core/utils.h"
 #include "vm/vm.h"
 #include "core/globals.h"
+#include "common/stack_guard.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1332,6 +1333,14 @@ static void compileCommand(BytecodeChunk *chunk, const ShellCommand *command, bo
 
 static void compileCommandFinal(BytecodeChunk *chunk, const ShellCommand *command, bool runs_in_background, bool final) {
     if (!command) {
+        return;
+    }
+    /* The parser has seen to it that there is room, unless this build's levels are larger. */
+    if (pscalStackLow()) {
+        if (!gCodegenFailed) {
+            fprintf(stderr, "exsh: line %d: %s\n", command->line, PSCAL_NESTED_TOO_DEEPLY);
+        }
+        gCodegenFailed = true;
         return;
     }
     /* A loop applies its own redirections, and a simple command takes them with

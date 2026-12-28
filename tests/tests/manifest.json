@@ -2597,6 +2597,14 @@
             "expect": "match_bash"
         },
         {
+            "id": "bash_parity_group_signal_waits",
+            "name": "Ctrl-C while the shell itself waits",
+            "category": "parity",
+            "description": "It ends a script that waits for a job, for the other end of a FIFO or for text, and runs its traps; a job in the background doesn't hear it.",
+            "script": "Tests/exsh/tests/bash_parity_group_signal_waits.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_terminal_keys",
             "name": "A script's commands share the terminal",
             "category": "parity",
@@ -2750,6 +2758,170 @@
             "script": "Tests/exsh/tests/compiler_dump_ios.exsh",
             "expect": "runtime_ok",
             "expected_stdout": "pascal 0 1\nclike 0 1\nrea 0 1\nthe shell goes on"
+        },
+        {
+            "id": "bash5_array_elements",
+            "name": "An array's name alone is its first element",
+            "category": "parity",
+            "description": "Setting and reading a variable that is an array in every way there is; a function's own array; a variable that becomes one.",
+            "script": "Tests/exsh/tests/bash5_array_elements.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "1 5 2 3\n2 6 2 3\n3 8 2 3\n4 9 2 3\n5 10 2 3\n6 x 2 3\n7 y 2 3\n8 z 2 3\n9 zw 2 3\n10 [ 2 3] 3\n11 v 2 3\n12 7 2\n13 8 2\n14 p q r\n15 [] [unset] 2 5\n16 [] 2\n17 s s 3\n18 [] 3\n19 a u w\n20 [] [u]\n21 1 2\n22 3\n23 0 2\n24 7 8\n25 2 / unset\n26 5 4\n27 4 0\n29 9 0\n28 9 0\n30 8 2 3\n29 9 2 3\n31 9 2 3\n32 2 x\n33 9 2 3\n34 5\n35 9 2 3\n36 9 1\n37 9 2 3\n38 0 5\n39 [] 5\n40 9 2 3\n41 []\n42 9 2 3\n43 4 5 6\n44 9 2 3\n45 9 0 3\n46 9 7 3\n47 9 7 3\n48 9 7 3\n49 1 2 3\n50 []\n51 1 2\n52 []\nd=x\n53 9 7 3\n54 1 0"
+        },
+        {
+            "id": "bash5_deep_texts",
+            "name": "Commands and expansions many levels deep",
+            "category": "parity",
+            "description": "Every kind of command and expansion inside itself, 20 to 300 levels: what most scripts never reach must still be right.",
+            "script": "Tests/exsh/tests/bash5_deep_texts.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "1\n2\n3\n4\n5\n6\n7\n9 1\n10 101\n11 y\n12 41\n13 1\n14 1\n15\n16\n17 done\n18 done\n19\n20\n21 2\n22 2\n23 2"
+        },
+        {
+            "id": "bash5_funcnest",
+            "name": "FUNCNEST",
+            "category": "parity",
+            "description": "The limit on calls inside one another, with every kind of value, in a subshell and as a local.",
+            "script": "Tests/exsh/tests/bash5_funcnest.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "FUNCNEST='': same line next 0 = 0 \nFUNCNEST='0': same line next 0 = 0 \nFUNCNEST='abc': same line next 0 = 0 \nFUNCNEST='-3': same line next 0 = 0 \nFUNCNEST='5': next 1 = 0 maximum function nesting level exceeded (5)\nFUNCNEST='9': next 1 = 0 maximum function nesting level exceeded (9)\nFUNCNEST='10': same line next 0 = 0 \nFUNCNEST='11': same line next 0 = 0 \nFUNCNEST=' 6 ': next 1 = 0 maximum function nesting level exceeded (6)\nunset FUNCNEST: same line next 0 = 0 \ng 1\ng 2\ng 3\nsub 1\ncs 1 g 1 g 2 g 3\ng 1\ng 2\ng 3\nnext 1\ng 1\ng 2\ng 3\ng 4\ng 5\nlast 1"
+        },
+        {
+            "id": "bash5_indirect_names",
+            "name": "${!x} takes a name",
+            "category": "parity",
+            "description": "A value that is no name is an error and never runs as a command; elements, keys, defaults and positional parameters.",
+            "script": "Tests/exsh/tests/bash5_indirect_names.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "x is unset:  ended, 1\nx is empty:  ended, 1\na command:  ended, 1\na command in a subscript: [q] 0, on\nitself:  ended, 1\na number and letters:  ended, 1\nwords:  ended, 1\nno element: [] 0, on\nan empty element:  ended, 1\nan element: [5] 0, on\nno array:  ended, 1\nan array: [7] 0, on\nan array without a first element: [] 0, on\na default:  ended, 1\na default for an element: [def] [def] [] 0, on\nof an unset name: [] [d] 0, on\nan element of another: [2][][1 2 3] 0, on\nkeys: [3 5][] 0, on\nnames: [zq1 zq2] 0, on\npositional: [b] [9] [] 0, on\nthe special ones: [2][a] 0, on\nwait -p and no name: 1 0, on"
+        },
+        {
+            "id": "bash5_no_text",
+            "name": "Files with NULs",
+            "category": "parity",
+            "description": "A program or a NUL in the first line is no script (126); a NUL further on is passed over; as a file, a command, a source and on standard input.",
+            "script": "Tests/exsh/tests/bash5_no_text.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "first: 126  cannot execute binary file\n  a command: 126 \n  source: 0 hi|\n  stdin: 0 hi|\nelf: 126  cannot execute binary file\n  a command: 126 \n  source: 0 hi|\n  stdin: 0 hi|\nline1: 126  cannot execute binary file\n  a command: 126 \n  source: 0 ab|\n  stdin: 0 ab|\nline2: 0 a|bc| \n  a command: 0 a|bc|\n  source: 0 a|bc|\n  stdin: 0 a|bc|\nline3: 0 a|bc| \n  a command: 0 a|bc|\n  source: 0 a|bc|\n  stdin: 0 a|bc|\nvalue: 126  cannot execute binary file\n  a command: 126 \n  source: 0 2|\n  stdin: 0 2|\nonly: 126  cannot execute binary file\n  a command: 126 \n  source: 0 \n  stdin: 0 \nempty: 0  \n  a command: 0 \n  source: 0 \n  stdin: 0 \nbytes: 0 caf\u00e9| \n  a command: 0 caf\u00e9|\n  source: 0 caf\u00e9|\n  stdin: 0 caf\u00e9|\nn9: 0 start|qz|end| \n  a command: 0 start|qz|end|\n  source: 0 start|qz|end|\n  stdin: 0 start|qz|end|\nn3000: 0 start|qz|end| \n  a command: 0 start|qz|end|\n  source: 126 \n  stdin: 0 start|qz|end|\nfolder: 126  Is a directory\n  a command: 126 \n  source: 1 "
+        },
+        {
+            "id": "bash5_number_blanks",
+            "name": "Blanks around the numbers of test",
+            "category": "parity",
+            "description": "test and [[ take a number with blanks on both sides.",
+            "script": "Tests/exsh/tests/bash5_number_blanks.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "[ 5] 0 0 0\n[5 ] 0 0 0\n[ 5 ] 0 0 0\n[\t5\t] 0 0 0\n[+5] 0 0 0\n[- 5] 2 2 2\n[5x] 2 2 2\n[5 5] 2 2 2\n[ ] 2 2 2\n[] 2 2 2\nin [[\nin if\nin while"
+        },
+        {
+            "id": "bash5_pattern_texts",
+            "name": "Patterns with parentheses",
+            "category": "parity",
+            "description": "A ( that starts no group with and without extglob, extended patterns everywhere, patterns that match nothing, and texts of 5,000 characters.",
+            "script": "Tests/exsh/tests/bash5_pattern_texts.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "0 a function\n1 [bar)baz] [bar)baz] [foo] [foo] [foo(bar] [baz]\n2 [foo(bar)baz] [baz] [-bar)baz] [fo-bar)baz] [foo-baz] [fo-ar)baz]\n3 [b)c] [a] [a-c] [c]\n4 yes\n5 yes\n6 [bar)baz]\n7 no\n8 [a-c] [a-c] [a-c]\n9 yes\n10 yes\n11 yes\n12 no\n13 no\n14 yes\n15 no\n16 yes\n17 yes\n18 bar)baz b)c / foo a+\n19 [  lead and trail  ] [  lead and trail  ] [  lead and trail  ]\n20 key value\n21 f|= y|= y\n1 [foo(bar)baz] [foo(bar)baz] [foo] [foo] [foo(bar] [baz]\n2 [] [foo(bar)baz] [foo(bar)baz] [foo(bar)baz] [foo-baz] [fo-ar)baz]\n3 [b)c] [a+(b)c] [a+(-)c] [)c]\n4 yes\n5 yes\n6 [foo(bar)baz]\n7 no\n8 [a+(-)c] [a-c] [a-c]\n9 yes\n10 yes\n11 yes\n12 no\n13 yes\n14 yes\n15 no\n16 yes\n17 yes\n18 foo(bar)baz a+(b)c / foo a+\n19 [lead and trail  ] [  lead and trail] [_lead_and_trail_]\n20 key value\n21 f|f(x) = y|= y\n22 yes\n23 yes\n24 yes\n24 yes\n[] 1 [-] [-] [-] [-]\n[] 2 [] [] [] []\n[] 3 [-] [-] [-] [-]\n[] 4 [-] [-] [] []\n[] 5 [] [] [] [] []\n[] 6 [] [] [] [] []\n[cc] 1 [-] [-] [-] [-]\n[cc] 2 [-cc] [-c-c] [-cc] [cc]\n[cc] 3 [-] [-] [-] [-]\n[cc] 4 [-cc] [cc-] [cc] [cc]\n[cc] 5 [-] [-] [cc] [-c-c] [-]\n[cc] 6 [-] [-] [cc] [--] [-]\n[abc] 1 [-] [-] [-] [-]\n[abc] 2 [-abc] [-a-b-c] [-abc] [abc]\n[abc] 3 [-abc] [-a-b-] [-abc] [ab-]\n[abc] 4 [-abc] [abc-] [abc] [abc]\n[abc] 5 [-] [-] [abc] [-a--c] [ab-]\n[abc] 6 [-] [ab-] [-] [---] [-c]\n25 no\n26 no\n27 -\n28 []\n29 []"
+        },
+        {
+            "id": "bash5_readonly_assignments",
+            "name": "Assigning to a read-only variable",
+            "category": "parity",
+            "description": "Every way to assign: the line's rest is dropped, the status is 1, and the script goes on with the next line.",
+            "script": "Tests/exsh/tests/bash5_readonly_assignments.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "an assignment: next 1 1 = 0\nan array: next 1 2 = 0\nin a function: next 1 = 0\nin a subshell: sub 1 cs 1 [] = 0\nin if: next 1 = 0\nin a list: next = 0\nbefore a command: pre status 0 next = 0\nin eval: no next 0 = 0\none of several: next 5 = 0\nwith a substitution: next = 0\nfor: next = 0\nread: 1 1 next = 0\n((: 1 1 next = 0\n$((: next = 0\n:=: next = 0\nprintf -v: 1 1 next = 0\nan element: next = 0\n+=: next = 0\nunset: 1 1 next = 0\ndeclare: 1 1 next = 0\nexport: 1 1 next = 0\nlocal: 1 1 next = 0\nlocal -r: x1 x1 x1 [] = 0\nset -e: = 0\nset -e and ||: = 0\na trap for ERR: next = 0\na trap for EXIT: go on bye 0 = 0\na division by zero: next = 0"
+        },
+        {
+            "id": "epoch_variables",
+            "name": "EPOCHSECONDS and EPOCHREALTIME",
+            "category": "parity",
+            "description": "The time now, whole and with six digits; neither can be set.",
+            "script": "Tests/exsh/tests/epoch_variables.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "seconds\nmicroseconds\ngoes on\ncannot be set"
+        },
+        {
+            "id": "many_descriptors_reach_children",
+            "name": "Many open files reach a subshell",
+            "category": "parity",
+            "description": "What `exec N< file` opened reaches a subshell, a pipeline's stages, a job and a substitution, however many there are.",
+            "script": "Tests/exsh/tests/many_descriptors_reach_children.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "subshell: file 12, file 89\nstage: file 50\njob: file 75\nsubstitution: file 88"
+        },
+        {
+            "id": "bash_parity_exit_trap_in_substitution",
+            "name": "An EXIT trap in a command substitution",
+            "category": "parity",
+            "description": "It runs when the substitution ends, however it ends, and what it prints is part of the value. The shell's own trap is not the substitution's.",
+            "script": "Tests/exsh/tests/bash_parity_exit_trap_in_substitution.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_loop_control_in_functions",
+            "name": "break and continue in functions and subshells",
+            "category": "parity",
+            "description": "A function has its own loops only, and a subshell none of those around it: there they say so and go on.",
+            "script": "Tests/exsh/tests/bash_parity_loop_control_in_functions.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_job_signal",
+            "name": "A signal to the job in the foreground alone",
+            "category": "parity",
+            "description": "Under set -m: INT ends the script, or with a trap the rest of the line without running the trap; QUIT and TERM only give the status.",
+            "script": "Tests/exsh/tests/bash_parity_job_signal.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_exec_signals",
+            "name": "Signals to a program started with exec",
+            "category": "parity",
+            "description": "INT, QUIT, TERM and USR1 end it at once unless the shell ignored them, with the traps of the shell it replaced gone, in a script, a nested shell and a subshell.",
+            "script": "Tests/exsh/tests/bash_parity_exec_signals.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_kill_new_job",
+            "name": "A signal sent right after a job's start",
+            "category": "parity",
+            "description": "It reaches the job, also when the shell has a trap for it: twelve times each for a command, a subshell, a group and a function.",
+            "script": "Tests/exsh/tests/bash_parity_kill_new_job.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "command: 0 lost\nsubshell: 0 lost\ngroup: 0 lost\nfunction: 0 lost"
+        },
+        {
+            "id": "bash_parity_read_limit",
+            "name": "read -t and TMOUT",
+            "category": "parity",
+            "description": "The limit is for the whole read, what has come is kept, and which limits are valid.",
+            "script": "Tests/exsh/tests/bash_parity_read_limit.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_trap_keeps_status",
+            "name": "$? and PIPESTATUS around a trap",
+            "category": "parity",
+            "description": "After a trap for DEBUG, ERR, RETURN or a signal they are what they were before it.",
+            "script": "Tests/exsh/tests/bash_parity_trap_keeps_status.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_trap_exit_status",
+            "name": "exit in a trap that broke into a wait",
+            "category": "parity",
+            "description": "The shell ends with the status `exit` names, whatever it waited in: a FIFO's open, read, mapfile, source, a loop's or a group's redirection, wait.",
+            "script": "Tests/exsh/tests/bash_parity_trap_exit_status.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "trapped\n3 read x < p\ntrapped\n3 mapfile a < p\ntrapped\n3 x=$(<p)\ntrapped\n3 . ./p\ntrapped\n3 echo a > p\ntrapped\n3 { read x; } < p\ntrapped\n3 while read x; do :; done < p\ntrapped\n3 exec 3<> p; read x <&3\ntrapped\n3 exec 3<> p; mapfile a <&3\ntrapped\n3 sleep 1 & wait\ntrapped\n3 if read x < p; then echo a; else echo b; fi\ntrapped\n3 read x < p || echo b\ntrapped\n3 f() { read x < p; echo in; }; f\ntrapped\nbye 3\n3 trap \"echo bye \\$?\" EXIT; read x < p\ntrapped\nopen 1 <>\ntrapped\nread 0 <one\ntwo>"
+        },
+        {
+            "id": "bash_parity_shell_number",
+            "name": "$$ wherever it is written",
+            "category": "parity",
+            "description": "$$ is the script's shell in a function, eval, a sourced file, a subshell, a stage and the substitutions in them.",
+            "script": "Tests/exsh/tests/bash_parity_shell_number.exsh",
+            "expect": "match_bash"
         }
     ]
 }

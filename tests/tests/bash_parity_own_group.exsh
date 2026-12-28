@@ -131,6 +131,11 @@ wait $j
 echo "set -m job $?"
 ( sleep 0.2 & j=$!; kill -0 -$j; echo "set -m subshell $?"; wait )
 set +m
+# A script's own counts wherever the script runs.
+printf 'set -m\nsleep 0.2 & j=$!\nkill -0 -$j\necho "$1 $?"\nwait\n' > "$d/monitor"
+sh "$d/monitor" "script set -m probe"
+sh "$d/monitor" "script in the background set -m probe" &
+wait
 case $- in *m*) echo "m on" ;; *) echo "m off" ;; esac
 set -o > "$d/o"
 grep monitor "$d/o"

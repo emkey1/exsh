@@ -1,0 +1,71 @@
+#!/usr/bin/env exsh
+# A program that has taken a shell's place by `exec` gets its signals as any program does: what the shell caught
+# is back at the default, what it ignored stays ignored, no trap runs, and it dies of the rest at once, busy or
+# not. (The start is that of bash_parity_group_signal.)
+if [ "${1:-}" != in-session ]; then
+    if perl -e 'exit 0' 2>/dev/null; then
+        set -- $(ps -o args= -p $$)
+        if [ "$1" = "$0" ]; then
+            # A bundled script is its own executable, with no interpreter in front:
+            # it starts again alone, and runs its scripts with exsh by name.
+            set -- "$0" in-session exsh
+        else
+            set -- "$1" "$0" in-session "$1"
+        fi
+        exec perl -e 'use POSIX; POSIX::setsid(); $SIG{$_} = "DEFAULT" for qw(INT QUIT TERM TSTP); exec @ARGV or exit 126' \
+            "$@"
+    fi
+    case "${RUN_VPROC_TESTS:-}:$BASH_VERSION" in
+        1:*-exsh*) ;;
+        *) exit 77 ;;
+    esac
+fi
+shell=${2:-sh}
+
+# What bash says about a job it lost differs between its versions.
+exec 2> /dev/null
+
+d="${TMPDIR:-/tmp}/exsh-exec-signals.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+ulimit -c 0
+set -m
+n=0
+
+wait_for() {
+    w=0
+    while [ ! -e "$1" ] && [ "$w" -lt 300 ]; do
+        sleep 0.01
+        w=$((w + 1))
+    done
+}
+
+# In LINE, NESTED is the shell and SIG the signal.
+one() {
+    for s in INT QUIT TERM USR1; do
+        n=$((n + 1))
+        rm -f pid
+        line=${1//NESTED/$shell}
+        printf '%s\n' "${line//SIG/$s}" > "s$n"
+        "$shell" "s$n" > "out$n" &
+        j=$!
+        wait_for pid
+        while [ ! -s pid ]; do sleep 0.01; done
+        sleep 0.1
+        kill -"$s" "$(cat pid)"
+        wait "$j"
+        printf '%s rc=%s [%s] %s\n' "$s" "$?" "$(tr '\n' '|' < "out$n")" "$1"
+    done
+}
+one "NESTED -c 'echo \$\$ > pid; exec sleep 5'; echo \"after \$?\""
+one "NESTED -c 'trap \"echo trap\" SIG; echo \$\$ > pid; exec sleep 5'; echo \"after \$?\""
+one "NESTED -c 'trap \"\" SIG; echo \$\$ > pid; exec sleep 0.5'; echo \"after \$?\""
+one "( trap 'echo trap' SIG; echo \$BASHPID > pid; exec sleep 5 ); echo \"after \$?\""
+one "trap 'echo trap' SIG; ( echo \$BASHPID > pid; exec sleep 5 ); echo \"after \$?\""
+one "trap 'echo trap' SIG EXIT; echo \$\$ > pid; exec sleep 5; echo \"after \$?\""
+one "NESTED -c 'echo \$\$ > pid; exec cat' < /dev/zero > /dev/null; echo \"after \$?\""
+one "set -m; NESTED -c 'echo \$\$ > pid; exec sleep 5'; echo \"after \$?\""
+
+cd /
+rm -rf "$d"

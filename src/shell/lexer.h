@@ -116,6 +116,8 @@ typedef struct {
     char unterminated_closer;
     int unterminated_line;
     bool unterminated_array;
+    /* It goes on, but deeper than the stack has room for: more text would not help. */
+    bool too_deep;
     /* Where the token just read starts in the source. */
     size_t token_start;
     bool final_newline_given;

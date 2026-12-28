@@ -1,7 +1,8 @@
 #!/usr/bin/env exsh
 # As bash_parity_group_signal, with the script in the foreground: on the iOS flavour it then runs on
 # the thread of the shell that started it, which cannot park, and a key must still end it. Fixed
-# answers, from bash 3.2. Bash 5 with `set -m` also ends a function its foreground job died in.
+# answers, the same from bash 3.2 and 5. A line of its own reports them, because bash 5 with `set -m`
+# drops the rest of the line whose foreground job died of INT, functions included.
 if [ "${1:-}" != in-session ]; then
     if perl -e 'exit 0' 2>/dev/null; then
         set -- $(ps -o args= -p $$)
@@ -41,25 +42,37 @@ wait_for() {
 
 signalled() {
     n=$((n + 1))
-    printf '%s\n' "$3" > "s$n"
+    printf '%s\n' "$2" > "s$n"
     rm -f pid
     ( wait_for pid; sleep 0.1; kill -"$1" -- -"$(cat pid)" ) &
     k=$!
     "$shell" "s$n" > "out$n"
-    r=$?
-    wait "$k"
-    printf '%s rc=%s [%s]\n' "$2" "$r" "$(tr '\n' '|' < "out$n")"
 }
 
-signalled INT child 'echo $$ > pid; sleep 5; echo no'
-signalled INT pipeline 'echo $$ > pid; sleep 5 | cat; echo no'
-signalled INT subshell 'echo $$ > pid; ( sleep 5; echo no1 ); echo no2'
-signalled INT substitution 'echo $$ > pid; x=$(sleep 5; echo y); echo "no [$x]"'
-signalled INT exit_trap 'trap "echo bye" EXIT; echo $$ > pid; sleep 5; echo no'
-signalled INT int_trap 'trap "echo int" INT; echo $$ > pid; sleep 5; echo "next $?"'
-signalled INT nested 'echo $$ > pid; sh -c "sleep 5; echo no1"; echo no2'
-signalled INT catches 'echo $$ > pid; sh -c "trap \"echo caught; exit 7\" INT; sleep 5; echo no1"; echo "next $?"'
-signalled TERM term 'echo $$ > pid; sleep 5; echo no'
+report() {
+    r=$?
+    wait "$k"
+    printf '%s rc=%s [%s]\n' "$1" "$r" "$(tr '\n' '|' < "out$n")"
+}
+
+signalled INT 'echo $$ > pid; sleep 5; echo no'
+report child
+signalled INT 'echo $$ > pid; sleep 5 | cat; echo no'
+report pipeline
+signalled INT 'echo $$ > pid; ( sleep 5; echo no1 ); echo no2'
+report subshell
+signalled INT 'echo $$ > pid; x=$(sleep 5; echo y); echo "no [$x]"'
+report substitution
+signalled INT 'trap "echo bye" EXIT; echo $$ > pid; sleep 5; echo no'
+report exit_trap
+signalled INT 'trap "echo int" INT; echo $$ > pid; sleep 5; echo "next $?"'
+report int_trap
+signalled INT 'echo $$ > pid; sh -c "sleep 5; echo no1"; echo no2'
+report nested
+signalled INT 'echo $$ > pid; sh -c "trap \"echo caught; exit 7\" INT; sleep 5; echo no1"; echo "next $?"'
+report catches
+signalled TERM 'echo $$ > pid; sleep 5; echo no'
+report term
 
 cd /
 rm -rf "$d"

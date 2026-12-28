@@ -1,11 +1,16 @@
 #include "shell/lexer.h"
 #include "core/utils.h"
 #include "shell/quote_markers.h"
-#include "shell/word_scan.h"
+#include "core/globals.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Said by a scan of an expansion, and picked up where the lexer is told it has no end. */
+static PSCAL_THREAD_LOCAL bool gLexerScanTooDeep = false;
+#define SHELL_SCAN_TOO_DEEP() (gLexerScanTooDeep = true)
+#include "shell/word_scan.h"
 
 static char *shellCopyRange(const char *src, size_t start, size_t end) {
     if (end <= start) {
@@ -278,7 +283,12 @@ static ShellToken makeErrorToken(ShellLexer *lexer, const char *message) {
 /* The source ended inside something that `closer` would finish, opened on `line`. A caller at
  * a prompt can read another line; anything else reports it. The first one counts. */
 static void lexerMarkUnterminated(ShellLexer *lexer, char closer, int line) {
-    lexer->unterminated = true;
+    if (gLexerScanTooDeep) {
+        gLexerScanTooDeep = false;
+        lexer->too_deep = true;
+    } else {
+        lexer->unterminated = true;
+    }
     if (!lexer->unterminated_closer) {
         lexer->unterminated_closer = closer;
         lexer->unterminated_line = line;
@@ -523,11 +533,12 @@ static ShellToken scanWord(ShellLexer *lexer) {
             continue;
         }
         bool startingArrayLiteral = false;
-        /* An extended pattern is part of the word, parentheses, bars, spaces and all.
-         * `f+()` is not one: nothing is in the parentheses. */
+        /* An extended pattern is part of the word, parentheses, bars, spaces and all. With nothing in
+         * its parentheses it is one only where no function can be defined, as `f+()` defines one. */
         bool opensExtglob = extglobDepth == 0 && c == '(' && bufLen > 0 && !singleQuoted && !doubleQuoted &&
                             !inBacktick && strchr("@?*+!", buffer[bufLen - 1]) && lexer->pos + 1 < lexer->length &&
-                            lexer->src[lexer->pos + 1] != ')' && !inArrayLiteral;
+                            (lexer->src[lexer->pos + 1] != ')' || lexer->dbracket ||
+                             (lexer->rule_mask & SHELL_LEXER_RULE_4) != 0) && !inArrayLiteral;
         if (opensExtglob) {
             extglobDepth = 1;
         } else if (extglobDepth > 0 && !singleQuoted && !doubleQuoted) {
@@ -870,6 +881,8 @@ void shellInitLexer(ShellLexer *lexer, const char *source) {
     lexer->unterminated_closer = '\0';
     lexer->unterminated_line = 0;
     lexer->unterminated_array = false;
+    lexer->too_deep = false;
+    gLexerScanTooDeep = false;
     lexer->token_start = 0;
     lexer->final_newline_given = false;
     lexer->rparen_closes = false;

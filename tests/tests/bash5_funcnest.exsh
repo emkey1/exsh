@@ -1,0 +1,15 @@
+#!/usr/bin/env exsh
+# FUNCNEST: how many calls may be inside one another. Zero, a word and a negative number are no limit.
+d="${TMPDIR:-/tmp}/exsh_funcnest.$$"; mkdir -p "$d"
+t() { printf '%s: ' "$1"; printf '%s\n' "$1" 'f() { [ $1 -eq 0 ] || f $(($1-1)); }' 'f 9; echo same line' 'echo next $?' > "$d/t"; exsh "$d/t" 2>"$d/err" > "$d/out"
+  echo "$(tr '\n' ' ' < "$d/out")= $? $(sed 's/.*: f: //' "$d/err")"; }
+for n in '' 0 abc -3 5 9 10 11 ' 6 '; do t "FUNCNEST='$n'"; done
+t 'unset FUNCNEST'
+FUNCNEST=3; g() { echo "g $1"; g $(($1+1)); }
+( g 1; echo no ) 2>/dev/null; echo "sub $?"
+x=$(g 1 2>/dev/null; echo no); echo "cs $? $(echo $x)"
+g 1 2>/dev/null; echo no
+echo "next $?"
+h() { local FUNCNEST=6; g 1; }; h 2>/dev/null
+echo "last $?"
+rm -r "$d"

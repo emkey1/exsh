@@ -28,7 +28,12 @@ printf 'echo plain\n' > exec_program_s.$$
 rm -f exec_program_s.$$
 mkdir -p exec_program_d.$$; printf '#!/bin/sh\necho found\n' > exec_program_d.$$/exec_program_t; chmod +x exec_program_d.$$/exec_program_t
 (PATH="$PWD/exec_program_d.$$:$PATH"; exec exec_program_t); echo "rc=$?"
-rm -f exec_program_d.$$/exec_program_t; rmdir exec_program_d.$$
+rm -f exec_program_d.$$/exec_program_t
+(exec ./exec_program_d.$$ 2> exec_program_e.$$); echo "a folder rc=$?"; grep -q 'Is a directory' exec_program_e.$$ && echo "and says so"
+rmdir exec_program_d.$$
+printf 'echo plain\n' > exec_program_e.$$
+(exec ./exec_program_e.$$ 2>/dev/null); echo "no execute bit rc=$?"
+rm -f exec_program_e.$$
 
 # In a pipeline, only that stage ends.
 exec printf 'piped\n' | cat; echo after

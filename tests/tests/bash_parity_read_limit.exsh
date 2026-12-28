@@ -1,0 +1,30 @@
+#!/usr/bin/env exsh
+# read -t N waits N seconds for the whole line, not for each byte, and keeps what has come. TMOUT is the
+# limit of a read without one. All at once, as each of them waits.
+d="${TMPDIR:-/tmp}/exsh-read-limit.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+
+{ for i in 1 2 3 4 5 6; do printf a; sleep 0.4; done; echo; } | { read -t 1 x; echo "a slow line: $? ${x:0:1}"; } > a &
+{ printf abc; sleep 2; } | { read -t 0.8 x; echo "a part: $? <$x>"; } > b &
+{ printf 'a b c'; sleep 2; } | { read -t 0.8 x y; echo "its words: $? <$x> <$y>"; } > c &
+{ printf 'a b c'; sleep 2; } | { read -t 0.8 -a x; echo "an array: $? ${#x[@]}"; } > d &
+{ printf ab; sleep 2; echo cd; } | { read -t 0.8 -n 3 x; echo "-n: $? <$x>"; } > e &
+{ printf ab; sleep 2; echo cd; } | { read -t 0.8 -N 3 x; echo "-N: $? <$x>"; } > f &
+sleep 2 | { x=old; read -t 0.8 x; echo "nothing: $? <$x>"; } > g &
+sleep 2 | { read -t 0.8; echo "REPLY: $? <$REPLY>"; } > h &
+{ sleep 2; echo z; } | { read -t 0 x; echo "-t 0 and nothing yet: $? <$x>"; } > i &
+sleep 2 | { TMOUT=1; read x; echo "TMOUT: $? <$x>"; } > j &
+wait
+cat a b c d e f g h i j
+
+printf abc | { read -t 9 x; echo "the end: $? <$x>"; }
+printf abcdef | { read -t 9 -n 3 x; echo "enough: $? <$x>"; }
+echo a | { TMOUT=9 read x; echo "TMOUT and a line: $? <$x>"; }
+echo z > z
+read -t 0 x < z; echo "-t 0: $? <$x>"
+for limit in -1 abc 1x 1e3 ' 1' '' . +1 .5 -0; do read -t "$limit" x < /dev/null 2> /dev/null; echo "limit <$limit>: $?"; done
+
+cd /
+rm -rf "$d"

@@ -50,6 +50,10 @@ pushd sub > /dev/null; popd > /dev/null & wait; here; popd > /dev/null
 pwd > pw & cd sub; wait; sed 's,.*/,  job in ,' ../pw; cd ..
 g() { sleep 0.2; pwd > pw2; }; g & cd sub; wait; sed 's,.*/,  job in ,' ../pw2; cd ..
 
+echo "where it writes"
+{ sleep 0.2; echo "  job"; } & { sleep 0.5; echo "  group"; } > out; wait; cat out
+s() { sleep 0.2; echo "  job"; }; s & { sleep 0.5; echo "  group"; } > out; wait; cat out
+
 echo "parameters"
 set -- a b c; shift & wait; echo "  $# $1"
 set -- a b c; set -- x & wait; echo "  $# $1"

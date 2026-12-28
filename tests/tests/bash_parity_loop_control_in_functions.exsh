@@ -1,0 +1,46 @@
+#!/usr/bin/env exsh
+# break and continue in a function mean the function's own loops, never the caller's, and ( ) has none of
+# the loops around it either: they say so there and go on. They used to act on the caller's loop, and to
+# end a subshell without a word.
+t() { echo "-- $1"; }
+b1() { break; echo "b1 on"; }
+c1() { continue; echo "c1 on"; }
+b2() { break 2; echo "b2 on"; }
+own() { for x in p q r; do [ $x = q ] && break; echo "own $x"; done; echo "own end"; }
+own2() { for x in p q; do for y in 1 2; do break 2; done; echo no; done; echo "own2 end"; }
+deep() { for x in p q; do b1; echo "deep $x"; done; echo "deep end"; }
+ownc() { for x in p q r; do [ $x = q ] && continue; echo "ownc $x"; done; echo "ownc end"; }
+too() { for x in p q; do break 5; echo no; done; echo "too end"; }
+evals() { eval 'break'; echo "evals on $?"; }
+inner() { for j in 1 2; do continue 2; echo no; done; echo "inner end"; }
+outer() { for i in 1 2; do inner; echo "outer $i"; done; }
+calls_itself() { if [ $1 = 0 ]; then break; return 3; fi; for q in 1 2; do calls_itself $(($1-1)); echo "r$1 $q $?"; done; }
+{
+t 1; for i in 1 2 3; do b1; echo "loop $i $?"; done
+t 2; for i in 1 2; do c1; echo "loop $i $?"; done
+t 3; for i in 1 2; do for j in a b; do b2; echo "loop $i$j $?"; done; done
+t 4; for i in 1 2; do own; echo "loop $i $?"; done
+t 5; for i in 1 2; do own2; echo "loop $i $?"; done
+t 6; for i in 1 2; do deep; echo "loop $i $?"; done
+t 7; for i in 1 2; do ownc; echo "loop $i $?"; done
+t 8; for i in 1 2; do too; echo "loop $i $?"; done
+t 9; for i in 1 2; do evals; echo "loop $i"; done
+t 10; while b1; do echo "in the body"; break; done
+t 11; outer
+t 12; calls_itself 2
+t 13; ( set -e; for i in 1 2; do b1; echo "loop $i"; done ); echo $?
+t 14; for i in 1 2; do ( break; echo on ); echo "a $i $?"; done
+t 15; for i in 1 2; do ( continue; echo on ) | cat; echo "b $i $?"; done
+t 16; for i in 1 2; do ( ( break; echo on ) ); echo "c $i $?"; done
+t 17; for i in 1 2; do ( eval break; echo on ); echo "d $i $?"; done
+t 18; for i in 1 2; do ( for j in 1 2; do break 2; done; echo on ); echo "e $i $?"; done
+t 19; for i in 1 2; do ( for j in 1 2; do break; done; echo in ); echo "f $i $?"; done
+t 20; f() { ( break; echo on ); echo "f $?"; }; for i in 1 2; do f; echo "g $i $?"; done
+t 21; for i in 1 2; do ( break; echo on ) & wait; echo "h $i $?"; done
+t 22; for i in 1 2; do x=$( ( break; echo on ) ); echo "i $i $? $x"; done
+t 23; for i in 1 2; do ( while :; do ( : ); break; done; echo x ); done
+# A stage or a job that is only a break is the shell's own words, and quiet.
+t 24; for i in 1 2; do break & wait; echo "j $i $?"; done
+t 25; for i in 1 2; do break | cat; echo "k $i $?"; done
+t 26; for i in 1 2; do { break; echo on; } | cat; echo "l $i $?"; done
+} 2>&1

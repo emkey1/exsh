@@ -176,10 +176,12 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   is this process.
   `set` and `declare` list variables
   but not functions, since a function keeps no source to print. A failed
-  assignment with no command, such as `readonly r=1; r=2`, ends the script where bash
-  goes on with the next line. Failed arithmetic in a word drops the rest of its line and
-  the script reads on, as under bash, but after a compound command over several lines what
-  follows it on its last line still runs. Arithmetic syntax errors say `syntax error`, as
+  assignment with no command, such as `readonly r=1; r=2`, and failed arithmetic in a word
+  drop the rest of their line and the script reads on, as under bash, but after a compound
+  command over several lines what follows it on its last line still runs. `declare -A` and
+  `local -A` can't be used inside a function, a name that `declare` gave no value is set, to
+  nothing, and `RANDOM`, `SECONDS` and `EPOCHSECONDS` stay what they are after `unset`.
+  Arithmetic syntax errors say `syntax error`, as
   bash does up to 5.2, where 5.3 says `arithmetic syntax error`. Unquoted parentheses among
   a command's words are plain words,
   so `find . ( -name a )` runs where bash reports a syntax error. `set -o posix` does not make a
@@ -196,6 +198,32 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   foreground command or `wait`, and its caller sees status 128 + the signal rather than a death by
   signal; and a foreground applet is not a child, so `trap ... CHLD` runs only for
   subshells and jobs.
+- Things inside one another have a limit, and what lies beyond it is an error, not a crash.
+  `$(...)`, `${...}`, `$((...))` and `<(...)` may be written 1,000 levels deep, `{a,b}` 500 and
+  extended patterns 200. Compound commands, parentheses in arithmetic, calls of functions,
+  `eval`, `source` and substitutions that are running go as deep as the stack has room for:
+  with the usual 8 MB that is thousands of compound commands and calls, and some 800
+  substitutions. A script beyond it is refused before it starts, with `syntax error: the
+  program is nested too deeply` and status 2. A call beyond it fails as one past `FUNCNEST`
+  does, which works as in bash: `f: maximum function nesting level exceeded (3751)`, status 1,
+  and the rest of the line is dropped.
+- A file that is a program, or that has a NUL in its first line, is no script: running it
+  gives status 126, as in bash, and so does `source` on a file with more than 256 of them.
+  Any other NUL is passed over.
+- When the system has no process left, the shell does as bash does. It says `fork: retry: Resource
+  temporarily unavailable`, tries again for 15 seconds, and then ends the script or subshell
+  with status 254; a prompt only drops the line. A pipeline that can't have a pipe says `pipe
+  error: Too many open files` and ends the script with status 129, and a substitution
+  says `cannot make pipe for command substitution` and is empty. A pipeline has only the pipes
+  between the commands it is starting open, so it can be longer than the limit on open files.
+- In the iOS and Mac apps a command is a task inside the app. There can be 1,000 at a time, in
+  all tabs together, and fewer when a device is short of memory. `ulimit -u` shows the
+  limit and lowers it for a shell and what it starts. `ulimit -n` is each task's own limit on open
+  files; the app as a whole has 10,240.
+- `/proc` in the apps shows those tasks. `/proc/PID` is there as long as its task is, with the
+  task's own `cwd`, `limits`, `fd` and `status`. `/proc/self` is the task that reads it, and a
+  builtin with a redirection is one of its own: `read x < /proc/self/stat` reads that of `read`,
+  whose parent is the shell. `/proc/$$` is the shell's.
 - A command substitution runs in the shell's own process, so that
   `tid=$(builtin ThreadSpawnBuiltin ...)` leaves the thread where the script can wait for
   it. Otherwise it behaves as a subshell: `exec cmd` in one runs the command and ends only

@@ -1012,6 +1012,283 @@ def scenario_ctrl_c_script_with_job_control(shell: PtyShell) -> tuple[bool, str]
     return ok, reason or "Ctrl-C ended the script after its first command"
 
 
+CTRL_C = b"\x03"
+CTRL_D = b"\x04"
+CTRL_BACKSLASH = b"\x1c"
+CTRL_Z = b"\x1a"
+STOPPED = 128 + signal.SIGTSTP
+
+
+def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]:
+    """Type each case's line, then its keys, then ask for `$?`, and compare what came out.
+
+    A case is (line, keys, want). Keys are bytes sent as they are, a number to wait for so many
+    seconds, a word in a tuple to wait for `out_word`, or a line to type. `want` is the status the next
+    line sees, then every word printed as `echo out""_word`, which is not the text that was typed. The
+    cases have a shell of their own, whose home is an empty folder with a FIFO `p` (in the app's shell
+    the root as well, so that its /proc is nobody else's). One that no longer answers within `limit`
+    seconds is replaced for the next case.
+    """
+    folder = _new_marker_path("typed").with_suffix(".d")
+    folder.mkdir()
+    os.mkfifo(folder / "p")
+    home = {name: str(folder) for name in ("HOME", "TMPDIR", "PATH_TRUNCATE")}
+    failed: list[str] = []
+    term: Optional[PtyShell] = None
+    try:
+        for line, keys, want in cases:
+            if not term:
+                term = PtyShell(shell.executable, shell.timeout, extra_env=home)
+                ok, reason = _wait_for_prompt(term)
+                if not ok:
+                    return False, reason
+                term.set_size(400, 40)
+                term.send_line('cd "$HOME"')
+            begin = len(term.output)
+            term.send_line(f'echo go""_ahead; {line}')
+            end = time.monotonic() + limit
+            while "go_ahead" not in term.output[begin:] and time.monotonic() < end:
+                term._pump(0.02)
+            term._pump(0.3)
+            for key in keys:
+                if isinstance(key, bytes):
+                    term.send(key)
+                    term._pump(0.15)
+                elif isinstance(key, tuple):
+                    end = time.monotonic() + limit
+                    while f"out_{key[0]}" not in term.output[begin:] and time.monotonic() < end:
+                        term._pump(0.02)
+                    term._pump(0.3)
+                elif isinstance(key, str):
+                    term.send_line(key)
+                    term._pump(0.15)
+                else:
+                    term._pump(key)
+            term.send_line('s=$?; trap - INT; echo "st"_$s')
+            end = time.monotonic() + limit
+            while not re.search(r"st_\d+\n", term.output[begin:]) and time.monotonic() < end:
+                term._pump(0.05)
+            text = term.output[begin:]
+            status = re.search(r"st_(\d+)", text)
+            words = re.findall(r"out_(\w*)", text)
+            got = " ".join([status.group(1) if status else "no prompt"] + words)
+            if got != want:
+                failed.append(f"`{line}`: got [{got}], want [{want}]")
+            if not status:
+                term.close()
+                term = None
+    finally:
+        if term:
+            term.close()
+        shutil.rmtree(folder, ignore_errors=True)
+    return not failed, "; ".join(failed)
+
+
+def scenario_ctrl_c_drops_the_line(shell: PtyShell) -> tuple[bool, str]:
+    """Ctrl-C at a prompt ends the whole line, wherever the shell is in it, and `$?` is 130."""
+    after = '; echo out""_a'
+    lines = [
+        "while :; do :; done",
+        "for i in 1 2; do sleep 9; echo out\"\"_$i; done",
+        "until ! sleep 9; do :; done",
+        "sleep 9",
+        "sleep 9 | cat",
+        "sleep 9 | true",
+        "sleep 9 | read x",
+        "true | sleep 9",
+        "while :; do :; done | cat",
+        "echo x | awk '{ while (1) n++ }'",
+        "( while :; do :; done )",
+        "{ sleep 9; }",
+        'f() { sleep 9; echo out""_f; }; f',
+        'g() { x=$(sleep 9); echo out""_g; }; g',
+        "eval 'sleep 9; echo out\"\"_e'",
+        "eval 'while :; do :; done'",
+        "x=$(sleep 9)",
+        "x=$(while :; do :; done)",
+        "echo $(sleep 9) x",
+        "[[ $(sleep 9) == a ]]",
+        "(( $(sleep 9; echo 1) ))",
+        "case $(sleep 9) in *) echo out\"\"_c;; esac",
+        "cat <(sleep 9)",
+        "time sleep 9",
+        "sleep 9 & wait",
+        "sleep 9 & fg",
+        "read x",
+        "read -t 9 x",
+        "mapfile a",
+        "cat",
+        "sort",
+        "wc -l",
+        "f() { read x; }; f",
+        "while read x; do :; done",
+    ]
+    return _typed_cases(shell, [(line + after, [CTRL_C], "130") for line in lines])
+
+
+def scenario_ctrl_c_ends_waits_on_a_fifo(shell: PtyShell) -> tuple[bool, str]:
+    """The same while the shell or a command waits for the other end of a FIFO, or for room in it."""
+    after = '; echo out""_a'
+    lines = [
+        "cat p",
+        "cat < p",
+        "read x < p",
+        "read -t 9 x < p",
+        "mapfile a < p",
+        "x=$(<p)",
+        "x=$(cat p)",
+        ". ./p",
+        "echo a > p",
+        "{ echo a; } > p",
+        "( echo a ) > p",
+        "exec 3<> p; read x <&3",
+        "exec 3<> p; mapfile a <&3",
+        "exec 3<> p; printf '%200000d' 1 >&3",
+        "exec 3<> p; echo \"$(printf '%200000d' 1)\" >&3",
+        "exec 3<> p; for i in 1 2; do printf '%200000d' 1 >&3; done",
+    ]
+    return _typed_cases(shell, [(line + after, [CTRL_C], "130") for line in lines])
+
+
+def scenario_ctrl_c_and_an_int_trap(shell: PtyShell) -> tuple[bool, str]:
+    """With a trap for INT a builtin that waits goes on after it. A job in the foreground has the key to
+    itself: it dies and no trap runs, and of a loop nothing more runs. As in bash."""
+    trap = "trap 'echo out\"\"_t' INT; "
+    return _typed_cases(shell, [
+        (trap + 'read x; echo out""_$x', [CTRL_C, "hello"], "0 t hello"),
+        (trap + 'read -t 9 x; echo out""_$x', [CTRL_C, "hello"], "0 t hello"),
+        (trap + 'mapfile a; echo out""_${#a[@]}', [CTRL_C, "one", "two", CTRL_D], "0 t 2"),
+        # A key routine of the VM leaves the shell its handlers.
+        (trap + 'builtin KeyPressed > /dev/null; read x; echo out""_$x', [CTRL_C, "hello"], "0 t hello"),
+        (trap + 'sleep 9; echo out""_$?', [CTRL_C], "0 130"),
+        (trap + 'cat; echo out""_$?', [CTRL_C], "0 130"),
+        (trap + '( sleep 9 ); echo out""_$?', [CTRL_C], "0 130"),
+        (trap + 'f() { sleep 9; echo out""_f$?; }; f; echo out""_$?', [CTRL_C], "0 f130 0"),
+        (trap + 'for i in 1 2; do sleep 9; echo out""_$i; done; echo out""_a', [CTRL_C], "130"),
+        (trap + 'for i in 1 2; do ( sleep 9 ); echo out""_$i; done; echo out""_a', [CTRL_C], "130"),
+        (trap + 'f() { sleep 9; }; for i in 1; do f; echo out""_$i$?; done', [CTRL_C], "0 1130"),
+        (trap + 'sleep 9 & wait; echo out""_$?', [CTRL_C], "0 t 130"),
+        (trap + 'x=$(sleep 9; echo x); echo out""_$?$x', [CTRL_C], "0 t 130"),
+    ])
+
+
+def scenario_status_of_a_signal_without_one(shell: PtyShell) -> tuple[bool, str]:
+    """A command that only says 130 was not interrupted, and the line goes on."""
+    return _typed_cases(shell, [
+        ('(exit 130); echo out""_$?', [], "0 130"),
+        ('f() { return 130; }; f; echo out""_$?', [], "0 130"),
+        ('for i in 1 2; do (exit 130); echo out""_$i; done', [], "0 1 2"),
+    ])
+
+
+def scenario_ctrl_backslash_ends_the_command(shell: PtyShell) -> tuple[bool, str]:
+    """Ctrl-\\ ends what is in the foreground and nothing else."""
+    return _typed_cases(shell, [
+        ('sleep 9; echo out""_$?', [CTRL_BACKSLASH], "0 131"),
+        ('builtin KeyPressed > /dev/null; sleep 9; echo out""_$?', [CTRL_BACKSLASH], "0 131"),
+        ('f() { sleep 9; echo out""_f$?; }; f', [CTRL_BACKSLASH], "0 f131"),
+        ('for i in 1 2; do sleep 9; echo out""_$i$?; done',
+         [CTRL_BACKSLASH, ("1131",), CTRL_BACKSLASH], "0 1131 2131"),
+        ('x=$(sleep 9; echo x); echo out""_$?$x', [CTRL_BACKSLASH], "0 131"),
+        ('read x; echo out""_$x', [CTRL_BACKSLASH, "hello"], "0 hello"),
+    ])
+
+
+def scenario_ctrl_z_in_a_line(shell: PtyShell) -> tuple[bool, str]:
+    """A job stopped in a loop ends the loops of the function it is in, the shell itself doesn't stop,
+    and a stopped job takes nothing that is typed until it is in the foreground again."""
+    return _typed_cases(shell, [
+        ('sleep 9; echo out""_$?', [CTRL_Z], f"0 {STOPPED}"),
+        ('for i in 1 2; do sleep 9; echo out""_$i; done; echo out""_a', [CTRL_Z], "0 a"),
+        ('f() { sleep 9; }; for i in 1 2; do f; echo out""_$i; done', [CTRL_Z, ("1",), CTRL_Z], "0 1 2"),
+        ('f() { while :; do sleep 9; done; }; for i in 1 2; do f; echo out""_$i; done',
+         [CTRL_Z, ("1",), CTRL_Z], "0 1 2"),
+        ('read x; echo out""_$x', [CTRL_Z, "hello"], "0 hello"),
+        ('( read x; echo out""_$x )', [CTRL_Z, 'echo out""_shell', ("shell",), "fg", 0.3, "typed"],
+         "0 shell typed"),
+    ])
+
+
+def scenario_ctrl_c_keeps_the_file(shell: PtyShell) -> tuple[bool, str]:
+    """A tool ended at the terminal must not write what it has read so far over the file."""
+    make = "printf 'b\\na\\n' > f; "
+    ok, reason = _typed_cases(shell, [
+        (make + "sort -o f", ["x", CTRL_C, 0.3], "130"),
+        (make + "sort -o f - f", ["x", CTRL_C, 0.3], "130"),
+        ('echo out""_$(cat f | tr "\\n" _)', [], "0 b_a_"),
+    ])
+    return ok, reason
+
+
+def scenario_ctrl_c_stops_changes(shell: PtyShell) -> tuple[bool, str]:
+    """`rm -r`, `chmod -R` and the like change nothing more once Ctrl-C has ended them."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    folder = _new_marker_path("changes").with_suffix(".d")
+    want_left = 6000
+    try:
+        for command in ("rm -r t", "find t -type f -delete", "true | rm -r t", "rm -r t < /dev/null"):
+            shutil.rmtree(folder, ignore_errors=True)
+            for sub in range(want_left // 100):
+                (folder / "t" / str(sub)).mkdir(parents=True)
+                for name in range(100):
+                    (folder / "t" / str(sub) / str(name)).touch()
+
+            def left() -> int:
+                return sum(len(files) for _, _, files in os.walk(folder / "t"))
+
+            shell.send_line(f"cd {_shell_path(folder)} && {command}")
+            end = time.monotonic() + 5
+            while left() == want_left and time.monotonic() < end:
+                shell._pump(0.002)
+            shell.send(CTRL_C)
+            shell._pump(0.3)
+            before = len(shell.output)
+            shell.send_line('echo out""_$?; cd - > /dev/null')
+            if not shell.wait_for_substring("out_", timeout=4.0) or "out_" not in shell.output[before:]:
+                return False, f"no prompt after Ctrl-C at `{command}`"
+            first = left()
+            shell._pump(0.7)
+            second = left()
+            if first != second:
+                return False, f"`{command}` went on after Ctrl-C: {first} files left, then {second}"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return True, ""
+
+
+def scenario_line_typed_as_the_shell_starts(shell: PtyShell) -> tuple[bool, str]:
+    shell.send_line("echo typed-fir''st")
+    if not shell.wait_for_substring("typed-first"):
+        return False, f"a line typed before the shell was up did not run\n{shell.tail()}"
+    return True, "a line typed before the shell was up runs"
+
+
+def scenario_kill_ends_a_tool_at_the_terminal(shell: PtyShell) -> tuple[bool, str]:
+    """A tool that waits for the terminal, or computes, dies of a kill from another task.
+
+    The app runs some tools on the shell's own thread, where a kill can only be noticed. The tool is
+    found by its name among this shell's own children: on Linux /proc has the whole machine's
+    processes, and no other may be touched.
+    """
+    if "ios-host" not in str(shell.executable):
+        return True, "for the app's shell"
+    kill = ("{ sleep 0.6; for d in /proc/[0-9]*; do c= p=; while read k v; do case $k in "
+            "Name:) c=$v;; PPid:) p=$v;; esac; done < $d/status; "
+            'if [ "$c" = NAME ] && [ "$p" = $$ ]; then kill -SIG ${d#/proc/}; fi; done; } 2> /dev/null & ')
+    cases = []
+    for name, line in (
+        ("cat", "cat"), ("sort", "sort"), ("wc", "true; wc -l"), ("tee", "tee f"),
+        ("awk", "echo x | awk '{ while (1) n++ }'"), ("sed", "echo x | sed ':a; ba'"),
+        ("cat", "f() { cat; }; f"), ("sleep", "true | sleep 9"),
+    ):
+        for sig, status in (("TERM", 143), ("HUP", 129)):
+            cases.append((kill.replace("NAME", name).replace("SIG", sig) + line + '; echo out""_$?', [0.7],
+                          f"0 {status}"))
+    return _typed_cases(shell, cases)
+
+
 def scenario_ctrl_z_stops_sleep(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _wait_for_prompt(shell)
     if not ok:
@@ -2461,6 +2738,56 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_ctrl_c_script_with_job_control",
         name="Ctrl-C ends a script when job control is started for it",
         run=scenario_ctrl_c_script_with_job_control,
+    ),
+    Scenario(
+        test_id="interactive_keys_line",
+        name="Ctrl-C at a prompt ends the whole line with status 130",
+        run=scenario_ctrl_c_drops_the_line,
+    ),
+    Scenario(
+        test_id="interactive_keys_fifo",
+        name="Ctrl-C ends the line while something waits on a FIFO",
+        run=scenario_ctrl_c_ends_waits_on_a_fifo,
+    ),
+    Scenario(
+        test_id="interactive_keys_trap",
+        name="An INT trap runs for the shell's own waits, not for a job's",
+        run=scenario_ctrl_c_and_an_int_trap,
+    ),
+    Scenario(
+        test_id="interactive_keys_status",
+        name="A status of 130 that no signal made does not end the line",
+        run=scenario_status_of_a_signal_without_one,
+    ),
+    Scenario(
+        test_id="interactive_keys_quit",
+        name="Ctrl-\\ ends only the command in the foreground",
+        run=scenario_ctrl_backslash_ends_the_command,
+    ),
+    Scenario(
+        test_id="interactive_keys_stop",
+        name="Ctrl-Z in loops, in read, and what a stopped job reads",
+        run=scenario_ctrl_z_in_a_line,
+    ),
+    Scenario(
+        test_id="interactive_keys_file",
+        name="A tool ended by Ctrl-C does not write what it had read",
+        run=scenario_ctrl_c_keeps_the_file,
+    ),
+    Scenario(
+        test_id="interactive_keys_changes",
+        name="rm -r and find -delete stop at Ctrl-C",
+        run=scenario_ctrl_c_stops_changes,
+    ),
+    Scenario(
+        test_id="interactive_keys_kill",
+        name="A kill ends a tool that waits for the terminal or computes",
+        run=scenario_kill_ends_a_tool_at_the_terminal,
+    ),
+    Scenario(
+        test_id="interactive_keys_early",
+        name="What is typed while the shell starts is for the shell",
+        run=scenario_line_typed_as_the_shell_starts,
     ),
     Scenario(
         test_id="interactive_ctrl_z_sleep",

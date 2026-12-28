@@ -66,10 +66,10 @@ bool shellSymbolTableScopeIsActive(void);
 /* The script this shell runs, which sits under its calls as "main". */
 void shellRuntimeSetScriptName(const char *path);
 const char *shellRuntimeGetScriptName(void);
-void *shellRuntimeCallStackPutAside(void);
-void shellRuntimeCallStackBack(void *saved);
+/* What a shell started as a command on this thread takes over from its caller is the environment only. */
+void *shellRuntimeCallerPutAside(void);
+void shellRuntimeCallerBack(void *saved);
 
-char *shellLoadFile(const char *path);
 int shellRunSource(const char *source,
                    const char *path,
                    const ShellRunOptions *options,

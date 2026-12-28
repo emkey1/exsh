@@ -1,0 +1,25 @@
+#!/usr/bin/env exsh
+# $? and PIPESTATUS are after a trap what they were before it. DEBUG left its own status in $?, and every
+# trap its own in PIPESTATUS.
+(trap ":" DEBUG; (exit 3) | (exit 4); echo 1 ${PIPESTATUS[@]})
+(trap "false" DEBUG; true; echo 2 $?)
+(trap "(exit 9)" ERR; (exit 3); echo 3 $? ${PIPESTATUS[@]})
+(trap "true" ERR; (exit 3) | (exit 4); echo 4 ${PIPESTATUS[@]} $?)
+(f() { return 3; }; trap "true" RETURN; set -T; f; echo 5 $?)
+(trap "true | false" USR1; (exit 2) | (exit 3); kill -USR1 $BASHPID; echo 6 $? ${PIPESTATUS[@]})
+(set -e; trap ":" DEBUG; false; echo no); echo 7 $?
+(trap ":" DEBUG; false || echo 8 $?)
+(trap ":" DEBUG; if false; then :; else echo 9 $?; fi)
+(trap ":" DEBUG; f() { return 4; }; f; echo 10 $?)
+(trap ":" DEBUG; x=$(exit 5); echo 11 $?)
+(trap ":" DEBUG; case x in x) (exit 6);; esac; echo 12 $?)
+(trap ":" DEBUG; for i in 1 2; do (exit $i); done; echo 13 $?)
+(trap ":" DEBUG; (( 0 )); echo 14 $?)
+(trap ":" DEBUG; [[ a == b ]]; echo 15 $?)
+(trap ":" DEBUG; false; exit); echo 16 $?
+(trap ":" DEBUG; f() { false; return; }; f; echo 17 $?)
+(trap "echo d-\$?" DEBUG; false; true; (exit 5); echo e)
+(set -T; trap ":" DEBUG; f() { (exit 3); echo in-$?; return 4; }; f; echo 18 $?)
+(trap "echo e-\$?" EXIT; trap ":" DEBUG; (exit 3))
+(trap "echo \${PIPESTATUS[@]}" ERR; true | { exit 4; } | { exit 5; })
+(trap "echo \${PIPESTATUS[@]}" DEBUG; true | (exit 4) | (exit 5); echo ${PIPESTATUS[@]})

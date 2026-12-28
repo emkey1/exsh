@@ -40,6 +40,8 @@ typedef struct {
      * runs them and reports the error after. */
     size_t complete_commands;
     const ShellProgram *top_level;
+    /* The compound commands around the one being read. */
+    size_t nesting;
     int syntax_error_line;
     char *syntax_error_message;
     char *syntax_error_text;

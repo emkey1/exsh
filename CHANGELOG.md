@@ -21,6 +21,78 @@ only. One entry per release that changes exsh.
 - `hash` accepts a builtin and a function, and fails for a name that is nothing.
 - A redirection that fails, and a program that can't be started, are reported with the script's
   name and line.
+- `${!x}` takes a name and nothing else. Any other value of `x` was expanded once more, so that it
+  could run a command, and `x='!x'` crashed the shell.
+- An array's name alone is its first element wherever a variable is set or read. `x=1`, `read x`,
+  `for x`, `((x=1))`, `printf -v x`, `declare x=1` and `${x:=1}` threw the other elements away. An
+  element set in a function's own array no longer changes the variable outside, and `v=1; v[1]=2`
+  keeps the 1.
+- Assigning to a read-only variable drops the rest of the line, and the script goes on with the next
+  one. It ended the script. `${x:=1}` and `local x` on such a name are refused.
+- Extended patterns work in `${x##+( )}`, `${x//+(a)/b}` and `case x in !(a))`, follow
+  `shopt extglob`, and match a letter beyond ASCII as one. A `(` that starts no group is a plain
+  character, so `case "$x" in *"("*)` finds one. Long texts, which could take for ever, take
+  milliseconds. `${x//*/-}` gives one dash instead of two.
+- `EPOCHSECONDS`, `EPOCHREALTIME` and `FUNCNEST`.
+- A function that calls itself without end, and commands or expansions thousands of levels deep, end
+  with an error. They crashed the shell, or kept it busy for ever.
+- `exsh FILE` and `source FILE` refuse a file that is a program, with status 126. A NUL in a script
+  is passed over; it ended the script without a word.
+- `test` and `[` take a number with blanks after it.
+- Ctrl-C at a prompt ends the whole line, also from inside a function, `eval`, a sourced file or
+  `$( )`, and `$?` is 130. The rest of the line went on, and `$?` was often 0. Whichever command of a
+  pipeline it ends counts, so nothing follows in `sleep 9 | true; echo x` either.
+- Whatever the shell itself waits for ends at Ctrl-C: `wait`, `fg`, `read -t`, `mapfile`, `source`,
+  `$(<fifo)`, a FIFO without another end, a builtin that writes to a full pipe. On a Mac and on Linux
+  these waited on.
+- A trap runs while the shell waits in one of them. `exit N` in a trap ends the shell with N wherever
+  it came, and after a trap `$?` and `$PIPESTATUS` are what they were before.
+- A signal sent right after `cmd &` arrives. When the shell had a trap for it, most of them were lost.
+  A background job of a script ignores Ctrl-C although the script has a trap for it, and a foreground
+  job that dies of Ctrl-C no longer runs the shell's trap.
+- A trap for `EXIT` set inside `$( )` or `<( )` runs when that ends. It never did. The script's own
+  runs too when Ctrl-C came during a `$( )`.
+- Ctrl-Z ends the loops around the job that it stops, and Ctrl-\ ends only the command. `return 130`
+  and `(exit 130)` no longer count as Ctrl-C.
+- `break` and `continue` in a function leave the loops of its caller alone. In a subshell without a
+  loop they say so and go on, where the subshell ended without a word.
+- `read -t N` waits N seconds in all, not for each character, and what came by then is in the
+  variable. A limit that is no number is refused. `$TMOUT` limits a `read` without `-t`.
+- Descriptors 3 to 9 are free at a prompt too. The shell had a pipe and copies of the terminal there,
+  so that `exec 3<> fifo` hung it.
+- `exec` says why a folder, or a file that may not be run, can't be started, with status 126.
+- A script that uses `builtin ReadKey` or another screen routine keeps its traps.
+- When no process can be made, the shell tries again for 15 seconds, as bash does, and then the
+  script ends with status 254. It went on at once, and ran the later commands of a pipeline one by
+  one without their input. When no pipe can be made the script ends too, and `$(cmd)` says why it
+  is empty.
+- A pipeline needs a few open files, however long it is. One of more than about 130 commands
+  failed on a Mac, where 256 is the usual limit.
+- On a Mac functions can call each other four times as deep, some 1,400 levels instead of 380.
+- A long script starts sooner: one with 20,000 different commands took 2.4 seconds to compile, now
+  0.2.
+- iOS and Mac apps: each tab has functions, aliases, `shopt` options and `bind` settings of its own.
+  They were shared, and two tabs that started at once could end the app.
+- iOS and Mac apps: a long pipeline or many jobs no longer run out of files at 256 for the whole
+  app, or wait for ever when they do. There can be 1,000 tasks at a time, which `ulimit -u` shows,
+  so that a script that starts itself without end gets an error, not the app killed.
+- iOS and Mac apps: what a shell starts gets every file the shell has open. It got the first 32
+  above stderr. `ls /proc/self/fd` with hundreds of them took minutes.
+- iOS and Mac apps: what waits or is busy ends at Ctrl-C, `kill -INT` and `timeout -s INT`, be it a
+  tool, a program or a loop. A command that was ended changes no more files: `sort -o f` leaves `f`
+  as it was and `rm -r` stops. Its files are closed, and a kill can't hang or end the app.
+- iOS and Mac apps: Ctrl-C reaches only the tab it is typed in, and what one tab waits for doesn't
+  stop the others or keep their pipes open. A job stopped with Ctrl-Z no longer takes the next key.
+- iOS and Mac apps: a program started with `exec` gets its signals like any other, and `set -m` in a
+  script counts in the background too.
+- iOS and Mac apps: commands that share an input file, as in `{ a; b; } < file`, each go on where the
+  one before stopped. A program that read some of it took the rest away.
+- iOS and Mac apps: `/proc/PID` goes away with its task, `/proc/self` is always the one that asks,
+  and `cwd`, `limits`, `fd` and the names are the task's own.
+- iOS and Mac apps: `$$` inside `$( )` is the shell's number in `eval`, a function and a sourced file
+  too. It was another task's there.
+- iOS and Mac apps: what is typed while a tab starts reaches its shell. The first keys were lost. A
+  paste of more than 4 KB arrives in order also when the program doesn't read at once.
 - iOS and Mac apps: `command -v`, `type`, `which` and `hash` find every tool. They missed 44,
   `mkdir`, `tar` and `awk` among them. `explore FILE` opens the Code Explorer (since V.1R36).
 

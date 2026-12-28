@@ -1,0 +1,43 @@
+#!/usr/bin/env exsh
+# Patterns with a ( that starts no group, with and without extglob; extended patterns in every place;
+# patterns that match nothing at all; and long texts, which took time without end.
+x="foo(bar)baz"; y="a+(b)c"
+f+() { echo "0 a function"; }; f+
+for o in -u -s; do
+shopt $o extglob
+echo "1 [${x#*(}] [${x##*(}] [${x%(*}] [${x%%(*}] [${x%)*}] [${x#*)}]"
+echo "2 [${x%%?(*)}] [${x#*(*)}] [${x/*(/-}] [${x//?(/-}] [${x/(*)/-}] [${x/o(b/-}]"
+echo "3 [${y#a+(}] [${y%+(b)c}] [${y/+(b)/-}] [${y#*+(b)}]"
+case "$x" in *"("*) echo "4 yes";; *) echo "4 no";; esac
+case "$x" in *\(*) echo "5 yes";; *) echo "5 no";; esac
+p="*("; echo "6 [${x#$p}]"; [[ $x == $p* ]] && echo "7 yes" || echo "7 no"
+q="+(b)"; echo "8 [${y/$q/-}] [${y/"$q"/-}] [${y/"+("b)/-}]"; case "$y" in *$q*) echo "9 yes";; *) echo "9 no";; esac
+[[ aab == +(a)b ]] && echo "10 yes" || echo "10 no"
+q="+(a)b"; [[ aab == $q ]] && echo "11 yes" || echo "11 no"
+[[ aab == "$q" ]] && echo "12 yes" || echo "12 no"
+case aab in $q) echo "13 yes";; *) echo "13 no";; esac
+case "$x" in *"(bar)"*) echo "14 yes";; *) echo "14 no";; esac
+case "$x" in *"(bar)") echo "15 yes";; *) echo "15 no";; esac
+[[ $x == *"("bar")"* ]] && echo "16 yes" || echo "16 no"
+[[ "$x" == *\(*\)* ]] && echo "17 yes" || echo "17 no"
+a=("$x" "$y"); echo "18 ${a[@]#*(} / ${a[@]%%(*}"
+s="  lead and trail  "; echo "19 [${s##*( )}] [${s%%*( )}] [${s//+( )/_}]"
+l="key(value)"; k=${l%%\(*}; v=${l#*\(}; v=${v%\)}; echo "20 $k $v"
+l="f(x) = y"; echo "21 ${l%%(*}|${l#*(x) }|${l#*") "}"
+done
+case b in !(a)) echo "22 yes";; *) echo "22 no";; esac
+[[ é == ?(é) && éé == +(é) ]] && echo "23 yes" || echo "23 no"
+[[ "" == +() ]] && echo "24 yes" || echo "24 no"
+case "" in +()) echo "24 yes";; *) echo "24 no";; esac
+for t in "" cc abc; do
+echo "[$t] 1 [${t/*/-}] [${t//*/-}] [${t/#*/-}] [${t/%*/-}]"
+echo "[$t] 2 [${t/@(|x)/-}] [${t//@(|x)/-}] [${t/#@(|x)/-}] [${t/%@(|x)/-}]"
+echo "[$t] 3 [${t/*(c)/-}] [${t//*(c)/-}] [${t/#*(c)/-}] [${t/%*(c)/-}]"
+echo "[$t] 4 [${t/#/-}] [${t/%/-}] [${t/}] [${t//}]"
+echo "[$t] 5 [${t//!(c)/-}] [${t/!(c)/-}] [${t//!(*)/-}] [${t//?(b)/-}] [${t//c*(c)/-}]"
+echo "[$t] 6 [${t//*c/-}] [${t//c*/-}] [${t//*b*/-}] [${t//?/-}] [${t//??/-}]"
+done
+l=$(printf '%5000s' ""); l=${l// /a}
+[[ $l == *(a|aa)b ]] || echo "25 no"
+[[ $l == *(*(a))b ]] || echo "26 no"
+r=${l//+(a)/-}; echo "27 $r"; r=${l##+(a)}; echo "28 [$r]"; r=${l%%*(a|aa)}; echo "29 [$r]"

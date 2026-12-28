@@ -1,0 +1,55 @@
+#!/usr/bin/env exsh
+# `exit N` in a trap is the status the shell ends with, whatever command the signal broke into. The command
+# used to put its own in the place on the way out: 1 for a file that didn't open, 130 for a read that ended.
+# (Not compared with bash: there `{ read x; } < p` waits on, as TERM starts the open again.)
+exec 2> /dev/null
+d="${TMPDIR:-/tmp}/exsh-trap-exit-status.$$"
+rm -rf "$d"
+mkdir -p "$d"
+cd "$d" || exit 1
+mkfifo p
+
+t() {
+    (
+        trap 'echo trapped; exit 3' TERM
+        me=$BASHPID
+        ( sleep 0.2; kill -TERM $me ) &
+        eval "$1"
+        echo no
+    )
+    echo "$? $1"
+}
+t 'read x < p'
+t 'mapfile a < p'
+t 'x=$(<p)'
+t '. ./p'
+t 'echo a > p'
+t '{ read x; } < p'
+t 'while read x; do :; done < p'
+t 'exec 3<> p; read x <&3'
+t 'exec 3<> p; mapfile a <&3'
+t 'sleep 1 & wait'
+t 'if read x < p; then echo a; else echo b; fi'
+t 'read x < p || echo b'
+t 'f() { read x < p; echo in; }; f'
+t 'trap "echo bye \$?" EXIT; read x < p'
+
+# A trap that doesn't end the shell: `$(<file)` is the shell's own work. The open has failed, but what is being
+# read is read to its end.
+(
+    trap 'echo trapped' TERM
+    me=$BASHPID
+    ( sleep 0.2; kill -TERM $me ) &
+    x=$(<p)
+    echo "open $? <$x>"
+)
+(
+    trap 'echo trapped' TERM
+    me=$BASHPID
+    { echo one; sleep 0.2; kill -TERM $me; sleep 0.2; echo two; } > p &
+    x=$(<p)
+    echo "read $? <$x>"
+)
+
+cd /
+rm -rf "$d"

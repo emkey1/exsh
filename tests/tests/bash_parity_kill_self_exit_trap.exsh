@@ -32,5 +32,6 @@ mine() {
 sh -c 'trap "echo bye" EXIT; kill -TERM $$; echo no'; echo "sh term $?"
 sh -c 'trap "echo bye" EXIT; kill -KILL $$; echo no'; echo "sh kill $?"
 sh -c 'trap "exit 3" EXIT; kill -TERM $$; echo no'; echo "sh exit in the trap $?"
+sh -c 'trap "echo bye" EXIT; x=$(echo 1); kill -TERM $$; echo no'; echo "sh after a substitution $?"
 
 rm -rf "$D"
