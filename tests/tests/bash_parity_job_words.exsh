@@ -122,6 +122,7 @@ echo "kill reaches it"
 {
 sleep $(echo 2) & p=$!; kill $p; wait $p; echo "  word $?"
 sleep $((1+1)) & p=$!; kill $p; wait $p; echo "  arithmetic $?"
+jobs > /dev/null # A job that had ended before its `wait` is still %1, in bash too.
 sleep $(echo 2) & kill %1; wait %1; echo "  job number $?"
 true $(sleep 5) & p=$!; sleep 0.05; kill $p; wait $p; echo "  while it expands $?"
 g() { sleep 1; echo no; }; g $(echo a) & p=$!; kill $p; wait $p; echo "  a function $?"

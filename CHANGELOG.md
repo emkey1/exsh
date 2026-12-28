@@ -120,6 +120,10 @@ only. One entry per release that changes exsh.
   `mkdir`, `tar` and `awk` among them. `explore FILE` opens the Code Explorer (since V.1R36).
 - iOS and Mac apps: `watch ./script`, `watch pascal prog.pas` and `watch 'ls | wc -l'` show what
   they print. They said "No child processes". `command time ./script` finds the script.
+- iOS and Mac apps: a program, or the shell itself, no longer stops now and then as if by Ctrl-C when a
+  program beside it or in another tab ends. Ctrl-C can't hang `yes`, `top`, `watch`, `curl` or `tail`.
+- iOS and Mac apps: every program in one of PSCAL's languages took 0.2 seconds longer than it needed. A
+  script that runs a hundred of them is 20 seconds faster.
 - iOS and Mac apps: `./notes.txt` is refused with status 126 when the file has no execute bit. It was
   read as a script. A file that starts with `#!` still runs without the bit.
 - Ctrl-C while `--native` is still compiling ends the program. It then ran after all, in the VM.
