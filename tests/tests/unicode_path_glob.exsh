@@ -2,6 +2,9 @@
 tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/exsh-unicode-glob.XXXXXX")" || exit 1
 trap 'rm -rf "$tmpdir"' EXIT INT TERM
 cd "$tmpdir" || exit 1
+# Names come in the locale's order.
+unset LC_ALL
+export LC_COLLATE=C
 touch 雪.txt 山.txt .隠し.txt
 touch Ä.txt
 mkdir 雪dir

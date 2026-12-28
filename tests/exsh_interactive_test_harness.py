@@ -13,6 +13,8 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
+import tempfile
 import termios
 import time
 import unicodedata
@@ -1306,6 +1308,17 @@ def scenario_ctrl_z_stops_sleep(shell: PtyShell) -> tuple[bool, str]:
     return True, "sleep stopped and visible in jobs output"
 
 
+def _nothing_left_of_job(shell: PtyShell) -> bool:
+    """In the apps' shell, whose ps lists its own tasks: a job that has been killed leaves none."""
+    if "ios-host" not in str(shell.executable):
+        return True
+    marker = _new_marker_path("no-tasks-left")
+    shell.send_line(f"ps | grep -qv 'CMD\\|kernel\\|shell\\|ps$\\|grep' || touch {_shell_path(marker)}")
+    gone = shell.wait_for_path(marker, timeout=2.0)
+    _unlink_if_exists(marker)
+    return gone
+
+
 def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _wait_for_prompt(shell)
     if not ok:
@@ -1390,6 +1403,8 @@ def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tu
     _unlink_if_exists(marker_fg)
     _unlink_if_exists(pid_before_path)
     _unlink_if_exists(pid_after_path)
+    if not _nothing_left_of_job(shell):
+        return False, "ps still lists a task after watch was continued, stopped and killed"
     return True, "Ctrl-Z/bg/fg flow works for shell-launched local vproc"
 
 
@@ -1750,6 +1765,8 @@ def scenario_ctrl_z_stops_watch_top_and_restores_prompt(shell: PtyShell) -> tupl
     shell.send_line("kill %1 >/dev/null 2>&1 || true")
     shell._pump(0.2)
     _unlink_if_exists(marker_stop)
+    if not _nothing_left_of_job(shell):
+        return False, "ps still lists a task after watch -n 3 top was killed"
     return True, "Ctrl-Z stops watch -n 3 top and restores shell prompt"
 
 
@@ -3137,7 +3154,38 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--only", type=str, default=None, help="Run only tests whose id contains substring")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="Per-step timeout in seconds")
     parser.add_argument("--list", action="store_true", help="List tests and exit")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("EXSH_TEST_JOBS") or 1),
+                        help="Share the tests out to this many runs at a time (also via $EXSH_TEST_JOBS)")
+    parser.add_argument("--part", type=str, default=None, metavar="K/N", help="Run each Nth test, from the Kth")
     return parser.parse_args()
+
+
+def run_parts(args: argparse.Namespace, jobs: int) -> int:
+    """Run this file once for each part, side by side, each with a home and a temporary directory of its own."""
+    command = [sys.executable, str(Path(__file__).resolve()), "--timeout", str(args.timeout)]
+    if args.executable:
+        command += ["--executable", args.executable]
+    if args.only:
+        command += ["--only", args.only]
+    status = 0
+    with tempfile.TemporaryDirectory(prefix="exsh_terminal.") as root:
+        runs = []
+        try:
+            for part in range(1, jobs + 1):
+                env = dict(os.environ, HOME=f"{root}/home{part}", TMPDIR=f"{root}/tmp{part}")
+                os.mkdir(env["HOME"])
+                os.mkdir(env["TMPDIR"])
+                runs.append(subprocess.Popen([*command, "--part", f"{part}/{jobs}"], env=env, text=True,
+                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
+            for run in runs:
+                output, _ = run.communicate()
+                print(output, end="", flush=True)
+                status = status or run.returncode
+        finally:
+            for run in runs:
+                if run.poll() is None:
+                    run.terminate()
+    return status
 
 
 def _stop_run(signum: int, frame: object) -> None:
@@ -3162,6 +3210,18 @@ def _missing_command(shell: "PtyShell", names: tuple[str, ...]) -> Optional[str]
     return None
 
 
+def report(result: Result) -> None:
+    status = "SKIP" if result.skipped else ("PASS" if result.passed else "FAIL")
+    print(f"[{status}] {result.scenario.test_id} - {result.scenario.name}")
+    if result.skipped or not result.passed:
+        print(f"    Reason: {result.reason}")
+    if not result.passed and result.output_tail.strip():
+        print("    Output tail:")
+        for line in result.output_tail.splitlines()[-30:]:
+            print(f"        {line}")
+    sys.stdout.flush()
+
+
 def main() -> int:
     # The default action would skip the finally that ends a scenario's shell and its jobs.
     signal.signal(signal.SIGTERM, _stop_run)
@@ -3183,40 +3243,29 @@ def main() -> int:
         print(str(exc))
         return 1
 
+    if args.part:
+        part, parts = (int(number) for number in args.part.split("/"))
+        scenarios = scenarios[part - 1::parts]
+    elif min(args.jobs, len(scenarios)) > 1:
+        return run_parts(args, min(args.jobs, len(scenarios)))
+
     results: List[Result] = []
     for scenario in scenarios:
         shell = PtyShell(executable=exe, timeout=args.timeout, extra_env=scenario.env)
         try:
             missing = _missing_command(shell, scenario.needs)
             if missing:
-                results.append(Result(scenario=scenario, passed=True, reason=f"no {missing} here",
-                                      output_tail="", skipped=True))
-                continue
-            passed, reason = scenario.run(shell)
-            results.append(
-                Result(
-                    scenario=scenario,
-                    passed=passed,
-                    reason=reason,
-                    output_tail=shell.tail(),
-                )
-            )
+                result = Result(scenario=scenario, passed=True, reason=f"no {missing} here",
+                                output_tail="", skipped=True)
+            else:
+                passed, reason = scenario.run(shell)
+                result = Result(scenario=scenario, passed=passed, reason=reason, output_tail=shell.tail())
         finally:
             shell.close()
+        results.append(result)
+        report(result)
 
     failures = [r for r in results if not r.passed]
-    for result in results:
-        status = "SKIP" if result.skipped else ("PASS" if result.passed else "FAIL")
-        print(f"[{status}] {result.scenario.test_id} - {result.scenario.name}")
-        if result.skipped:
-            print(f"    Reason: {result.reason}")
-        if not result.passed:
-            print(f"    Reason: {result.reason}")
-            if result.output_tail.strip():
-                print("    Output tail:")
-                for line in result.output_tail.splitlines()[-30:]:
-                    print(f"        {line}")
-
     print()
     print(f"Ran {len(results)} interactive test(s); {len(failures)} failure(s)")
     return 0 if not failures else 1

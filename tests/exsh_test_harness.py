@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shlex
 import shutil
 import signal
 from pathlib import Path
+import queue
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -25,7 +28,8 @@ from typing import Dict, List, Optional
 HARNESS_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = HARNESS_ROOT.parent
 DEFAULT_MANIFEST = HARNESS_ROOT / "tests" / "manifest.json"
-DEFAULT_TIMEOUT = 20.0
+# Seconds a test may take. A run of translated scripts needs more: the first run of one compiles it.
+DEFAULT_TIMEOUT = float(os.environ.get("EXSH_TEST_TIMEOUT") or 20.0)
 # A test may print any bytes. Bad ones show up escaped and fail that test's comparison.
 OUTPUT_ERRORS = "backslashreplace"
 
@@ -133,13 +137,15 @@ def ensure_executable(path_override: Optional[str]) -> Path:
 
 
 def ensure_bash(command_override: Optional[str]) -> Path:
+    # Taken out, so that both shells start without it: bash sets its own, and a bash that started
+    # the tests has set another.
+    env_bash = os.environ.pop("BASH", None)
     if command_override:
         candidate = Path(shlex.split(command_override)[0])
         if candidate.exists():
             return candidate
         raise FileNotFoundError(f"bash override not found: {candidate}")
     candidates: List[Path] = []
-    env_bash = os.environ.get("BASH")
     if env_bash:
         candidates.append(Path(env_bash))
     candidates.extend(
@@ -151,7 +157,6 @@ def ensure_bash(command_override: Optional[str]) -> Path:
     )
     for candidate in candidates:
         if candidate.exists():
-            os.environ["BASH"] = str(candidate)
             return candidate
     raise FileNotFoundError("Unable to locate a bash executable")
 
@@ -196,12 +201,12 @@ def _run_alone(cmd: List[str], env: Dict[str, str], stdin: Optional[str]) -> sub
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
-def run_exsh(executable: Path, case: TestCase) -> subprocess.CompletedProcess[str]:
+def run_exsh(executable: Path, case: TestCase, base_env: Dict[str, str]) -> subprocess.CompletedProcess[str]:
     cmd = [str(executable), *case.exsh_args]
     # Keep path presentation aligned with bash parity references.
     script_arg = str(case.script)
     cmd.append(script_arg)
-    env = os.environ.copy()
+    env = dict(base_env)
     env.update(case.env)
     # Ensure exsh tests find sibling tool binaries built from this workspace.
     # In the standalone build they sit beside the exsh binary (<repo>/build);
@@ -222,13 +227,14 @@ def run_bash(
     override_cmd: Optional[str],
     extra_args: List[str],
     stdin: Optional[str],
+    base_env: Dict[str, str],
 ) -> subprocess.CompletedProcess[str]:
     if override_cmd:
         cmd = shlex.split(override_cmd)
         cmd = [part.format(script=str(case.script)) for part in cmd]
     else:
         cmd = [str(bash_executable), "--noprofile", "--norc", *extra_args, str(case.script)]
-    env = os.environ.copy()
+    env = dict(base_env)
     env.update(case.env)
     return _run_alone(cmd, env, stdin)
 
@@ -325,7 +331,7 @@ def evaluate(
     )
 
 
-def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestResult:
+def run_case(executable: Path, bash_executable: Path, case: TestCase, env: Dict[str, str]) -> TestResult:
     if not case.script.exists():
         return TestResult(case=case, passed=False, reason=f"script not found: {case.script}")
 
@@ -334,13 +340,13 @@ def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestRes
 
     if case.prime_cache:
         try:
-            run_exsh(executable, case)
+            run_exsh(executable, case, env)
         except subprocess.SubprocessError:
             pass  # ignore priming errors; actual run will report details
 
     # One hung test is that test's failure: results print only after every test has run.
     try:
-        proc = run_exsh(executable, case)
+        proc = run_exsh(executable, case, env)
     except subprocess.TimeoutExpired as exc:
         return TestResult(case=case, passed=False, reason=f"exsh timed out after {exc.timeout:g}s")
     if case.expect != "match_bash":
@@ -349,7 +355,7 @@ def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestRes
     # signal, or crashes on a loaded Mac, so it gets up to three runs. exsh gets one, and has to match one of them.
     for attempt in (1, 2, 3):
         try:
-            result = evaluate(case, proc, run_bash(bash_executable, case, case.bash_cmd, case.bash_args, case.stdin))
+            result = evaluate(case, proc, run_bash(bash_executable, case, case.bash_cmd, case.bash_args, case.stdin, env))
         except subprocess.TimeoutExpired as exc:
             result = TestResult(case=case, passed=False, reason=f"bash timed out after {exc.timeout:g}s")
         if result.passed:
@@ -359,11 +365,38 @@ def run_case(executable: Path, bash_executable: Path, case: TestCase) -> TestRes
     return result
 
 
+def run_side_by_side(executable: Path, bash_executable: Path, tests: List[TestCase], jobs: int) -> List[TestResult]:
+    """Run the tests, `jobs` at a time, each worker with a home and a temporary directory of its own.
+
+    Tests write to fixed names in both, which one test after the other can reuse. They start in the
+    manifest's order, and the results come back in it.
+    """
+    with tempfile.TemporaryDirectory(prefix="exsh_tests.") as root:
+        places: "queue.Queue[Dict[str, str]]" = queue.Queue()
+        for n in range(jobs):
+            env = dict(os.environ, HOME=f"{root}/home{n}", TMPDIR=f"{root}/tmp{n}")
+            os.mkdir(env["HOME"])
+            os.mkdir(env["TMPDIR"])
+            places.put(env)
+
+        def one(case: TestCase) -> TestResult:
+            env = places.get()
+            try:
+                return run_case(executable, bash_executable, case, env)
+            finally:
+                places.put(env)
+
+        with ThreadPoolExecutor(jobs) as pool:
+            return list(pool.map(one, tests))
+
+
 def parse_args(argv: List[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run exsh front-end regression tests")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Path to test manifest")
     parser.add_argument("--only", type=str, default=None, help="Run only tests whose id contains this substring")
     parser.add_argument("--list", action="store_true", help="List available tests and exit")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("EXSH_TEST_JOBS") or 1),
+                        help="Run this many tests at a time, each with a home of its own (also via $EXSH_TEST_JOBS)")
     parser.add_argument("--bin", "--executable", dest="executable", type=str, default=None,
                         help="Override path to the exsh executable (also via $EXSH_BIN)")
     parser.add_argument("--bash-cmd", type=str, default=None, help="Override bash command used for match_bash expectations")
@@ -398,7 +431,10 @@ def main(argv: List[str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    results = [run_case(executable, bash_executable, case) for case in tests]
+    if args.jobs > 1:
+        results = run_side_by_side(executable, bash_executable, tests, args.jobs)
+    else:
+        results = [run_case(executable, bash_executable, case, dict(os.environ)) for case in tests]
 
     failures = [r for r in results if not r.passed]
     for result in results:

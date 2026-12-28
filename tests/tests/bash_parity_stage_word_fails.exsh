@@ -29,7 +29,8 @@ set +u
 echo "which stage"
 {
 set -u
-echo x | cat $nope | cat; echo "  middle ${PIPESTATUS[0]} ${PIPESTATUS[1]} ${PIPESTATUS[2]}"
+# The first stage writes nothing: whether a write finds its reader gone (141) is a matter of time.
+true | cat $nope | cat; echo "  middle ${PIPESTATUS[0]} ${PIPESTATUS[1]} ${PIPESTATUS[2]}"
 cat $nope | cat; echo "  first ${PIPESTATUS[0]} ${PIPESTATUS[1]}"
 t | cat | cat $nope; echo "  last of three ${PIPESTATUS[2]}"
 cat $nope | cat $nope; echo "  both ${PIPESTATUS[0]} ${PIPESTATUS[1]}"
