@@ -9,7 +9,7 @@ z=$( { sleep 0.2; echo late; } & echo early ); echo "[$z]"
 z=$( ( sleep 0.2; echo late ) & echo early ); echo "[$z]"
 f() { sleep 0.2; echo from-f; }
 z=$(f & echo early); echo "[$z]"
-z=$(for i in 1 2; do ( sleep "0.$i"; echo "l$i" ) & done; echo early); echo "[$z]"
+z=$(for i in 1 2; do ( sleep "0.$i"; echo "l$i" ) & done; echo early); echo "[$(echo "$z" | sort)]"
 z=$(echo piped | { sleep 0.2; cat; } & echo early); echo "[$z]"
 z=$( { sleep 0.2; echo late; } & exit 3 ); echo "[$z] rc=$?"
 z=$( { sleep 0.2; echo late; } & false ); echo "[$z] rc=$?"

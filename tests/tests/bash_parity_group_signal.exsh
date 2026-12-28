@@ -35,23 +35,24 @@ n=0
 
 wait_for() {
     w=0
-    while [ ! -e "$1" ] && [ "$w" -lt 300 ]; do
+    while [ ! -e "$1" ] && [ "$w" -lt 1000 ]; do
         sleep 0.01
         w=$((w + 1))
     done
 }
 
-# SIGNAL NAME TEXT: the text says when it has started, by touching `up`.
+# SIGNAL NAME TEXT: the text says when it has started, by touching `up`. `sent` is there once the signal is.
 signalled() {
     n=$((n + 1))
     printf '%s\n' "$3" > "s$n"
-    rm -f up
+    rm -f up sent
     "$shell" "s$n" > "out$n" &
     j=$!
     wait_for up
     sleep 0.1
     kill -"$1" -- -"$j"
     k=$?
+    touch sent
     wait "$j"
     r=$?
     printf '%s kill=%s rc=%s [%s]\n' "$2" "$k" "$r" "$(tr '\n' '|' < "out$n")"
@@ -70,20 +71,28 @@ signalled INT int_trap 'trap "echo int" INT; touch up; sleep 5; echo "next $?"'
 signalled INT catches 'touch up; sh -c "trap \"echo caught; exit 7\" INT; sleep 5; echo no1"; echo "next $?"'
 signalled INT catches_trap 'trap "echo int" INT; touch up; sh -c "trap \"echo caught; exit 7\" INT; sleep 5; echo no1"; echo "next $?"'
 signalled TERM term 'touch up; sleep 5; echo no'
-signalled TERM term_ignored 'trap "" TERM; touch up; sleep 0.3; echo "next $?"'
+signalled TERM term_ignored 'trap "" TERM; touch up; sh -c "until [ -e sent ]; do :; done"; echo "next $?"'
 
-# NAME TEXT: stopped, nothing goes on; continued, the rest of it runs.
+# NAME TEXT: stopped, nothing goes on; continued, the rest of it runs. The text sleeps for $T seconds, and for longer
+# the next time if a slow machine was too late to stop it.
 stopped() {
     n=$((n + 1))
     printf '%s\n' "$2" > "s$n"
-    rm -f up
-    "$shell" "s$n" > "out$n" &
-    j=$!
-    wait_for up
-    sleep 0.1
-    kill -TSTP -- -"$j"
-    k=$?
-    sleep 0.7
+    for T in 0.4 2 8; do
+        export T
+        rm -f up
+        "$shell" "s$n" > "out$n" &
+        j=$!
+        wait_for up
+        sleep 0.1
+        kill -TSTP -- -"$j"
+        k=$?
+        [ "$k" = 0 ] && [ ! -s "out$n" ] && break
+        kill -CONT -- -"$j"
+        wait "$j"
+    done
+    sleep "$T"
+    sleep 0.3
     during=$(tr '\n' '|' < "out$n")
     kill -CONT -- -"$j"
     wait "$j"
@@ -95,11 +104,11 @@ stopped() {
     printf '%s kill=%s during=[%s] rc=%s [%s]\n' "$1" "$k" "$during" "$r" "$(tr '\n' '|' < "out$n")"
 }
 
-stopped stop_child 'touch up; sleep 0.4; echo resumed'
-stopped stop_pipeline 'touch up; sleep 0.4 | cat; echo resumed'
-stopped stop_subshell 'touch up; ( sleep 0.4; echo in ); echo resumed'
-stopped stop_function 'f() { sleep 0.4; echo in; }; touch up; f; echo resumed'
-stopped stop_nested 'touch up; sh -c "sleep 0.4; echo in"; echo resumed'
+stopped stop_child 'touch up; sleep $T; echo resumed'
+stopped stop_pipeline 'touch up; sleep $T | cat; echo resumed'
+stopped stop_subshell 'touch up; ( sleep $T; echo in ); echo resumed'
+stopped stop_function 'f() { sleep $T; echo in; }; touch up; f; echo resumed'
+stopped stop_nested 'touch up; sh -c "sleep $T; echo in"; echo resumed'
 
 cd /
 rm -rf "$d"

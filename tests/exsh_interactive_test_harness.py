@@ -1343,8 +1343,9 @@ def scenario_kill_ends_a_tool_at_the_terminal(shell: PtyShell) -> tuple[bool, st
         ("cat", "f() { cat; }; f"), ("sleep", "true | sleep 9"),
     ):
         for sig, status in (("TERM", 143), ("HUP", 129)):
-            cases.append((kill.replace("NAME", name).replace("SIG", sig) + line + '; echo out""_$?', [0.7],
-                          f"0 {status}"))
+            # What is typed before the kill is for the tool, so nothing is until the shell has said the status.
+            cases.append((kill.replace("NAME", name).replace("SIG", sig) + line + '; echo out""_$?',
+                          [(str(status),)], f"0 {status}"))
     return _typed_cases(shell, cases)
 
 
