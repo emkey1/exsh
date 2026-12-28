@@ -1,0 +1,27 @@
+#!/usr/bin/env exsh
+# -l reads ~/.profile, -i the file --rcfile names, and neither is read without being asked for.
+d=$PWD/startup_files.$$
+rm -rf "$d"
+mkdir "$d" || exit 1
+: > "$d/.hushlogin" # or Ubuntu's own startup file explains sudo
+echo 'WHO=profile; greet() { echo "greeted by $WHO"; }' > "$d/.profile"
+echo 'RC=rc; alias hi="echo hello"' > "$d/rc"
+echo 'case $- in *i*) i=interactive;; *) i=;; esac; echo "[$WHO] [$RC] [$i] $#"' > "$d/s"
+
+r() { echo "--- $*"; HOME=$d "$BASH" "$@" 2> /dev/null < /dev/null; echo "rc=$?"; }
+cd "$d" || exit 1
+r s
+r -l s a b
+r --login -c 'greet; exit 3'
+r --noprofile -l s
+r --rcfile rc -i s a
+r --norc -i s
+r --norc -li s
+r --rcfile rc -ic '. ./s
+hi there'
+echo '. ./s' | HOME=$d "$BASH" --rcfile rc -i 2> /dev/null; echo "rc=$?"
+echo 'exit 7' >> .profile
+r -l s
+
+cd ..
+rm -rf "$d"

@@ -34,6 +34,7 @@ with.
 
 ```sh
 exsh script.sh args...                # compile (cached) and run
+exsh -eu script.sh                    # with options of set; -n only checks the syntax
 exsh --native script.sh               # translate to C, compile, run that
 exsh --bundle script.sh -o tool       # one executable, the bytecode and text inside
 exsh --build script.sh -o tool        # one executable, the C translation inside

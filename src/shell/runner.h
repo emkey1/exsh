@@ -22,6 +22,8 @@ typedef struct ShellRunOptions {
     bool verbose_errors;
     bool exit_on_signal;
     bool suppress_warnings;
+    /* -n: only what the parser says about it. */
+    bool parse_only;
     /* eval and source: the source runs as part of the caller, not with a copy of its state. */
     bool share_runtime_context;
     /* In its own context all the same, with the function's locals to read. */
@@ -75,7 +77,7 @@ int shellRunSource(const char *source,
                    const ShellRunOptions *options,
                    bool *out_exit_requested);
 #if defined(PSCAL_TARGET_IOS)
-int shellMaybeExecShebangTool(const char *path, char *const *argv);
+int shellMaybeExecShebangTool(const char *path, char *const *argv, char ***other);
 #endif
 
 #ifdef __cplusplus

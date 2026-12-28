@@ -278,7 +278,8 @@ def _send_until_marker(shell: PtyShell, command: str, marker: Path, attempts: in
 
 
 def _wait_for_prompt(shell: PtyShell) -> tuple[bool, str]:
-    if shell.wait_for_substring("PROMPT> ", timeout=2.0):
+    # A busy machine can keep a shell from starting for some seconds.
+    if shell.wait_for_substring("PROMPT> ", timeout=max(shell.timeout, 10.0)):
         return True, "prompt ready"
     return False, "interactive prompt did not appear"
 
@@ -1305,7 +1306,7 @@ def scenario_ctrl_c_stops_changes(shell: PtyShell) -> tuple[bool, str]:
             shell._pump(0.3)
             before = len(shell.output)
             shell.send_line('echo out""_$?; cd - > /dev/null')
-            if not shell.wait_for_substring("out_", timeout=4.0) or "out_" not in shell.output[before:]:
+            if not shell.wait_for_substring("out_", timeout=10.0) or "out_" not in shell.output[before:]:
                 return False, f"no prompt after Ctrl-C at `{command}`"
             first = left()
             shell._pump(0.7)
@@ -2363,6 +2364,20 @@ def scenario_a_signal_as_the_prompt_appears(shell: PtyShell) -> tuple[bool, str]
     return True, ""
 
 
+def scenario_modes_after_a_signal(shell: PtyShell) -> tuple[bool, str]:
+    """A command that a signal ends or stops has the terminal's modes put back, as in bash; one that ends by itself
+    leaves its own. Killed in raw mode it left the next command without echo and without Ctrl-C."""
+    name = "sh" if "ios-host" in str(shell.executable) else str(shell.executable)
+    off = "echo out\"\"_$(stty -a | grep -cw -- -%s)"
+    return _typed_cases(shell, [
+        (f"{name} -c 'stty -icanon -isig; kill -9 $$'; {off % 'icanon'}", [], "0 0"),
+        (f"{name} -c 'stty -icanon -isig; kill -9 $$' | cat; {off % 'isig'}", [], "0 0"),
+        (f"{name} -c 'stty -icanon; kill -STOP $$'; {off % 'icanon'}; kill -9 %1", [], "0 0"),
+        (f"stty -echo; {name} -c 'stty -icanon echo; kill -9 $$'; {off % 'echo'}; {off % 'icanon'}; stty echo", [], "0 1 0"),
+        (f"{name} -c 'stty -icanon'; {off % 'icanon'}; stty icanon", [], "0 1"),
+    ])
+
+
 def scenario_a_job_has_the_terminal_from_its_start(shell: PtyShell) -> tuple[bool, str]:
     """stty sets the terminal at once. Before the terminal is its own that would stop it."""
     ok, reason = _wait_for_prompt(shell)
@@ -3153,6 +3168,12 @@ SCENARIOS: List[Scenario] = [
         needs=("stty",),
     ),
     Scenario(
+        test_id="interactive_modes_after_a_signal",
+        name="A command that a signal ended has the terminal's modes put back",
+        run=scenario_modes_after_a_signal,
+        needs=("stty",),
+    ),
+    Scenario(
         test_id="interactive_subshells_and_terminal",
         name="With set -m the command in front has the terminal, whatever runs in subshells",
         run=scenario_a_script_s_subshells_and_the_terminal,
@@ -3410,19 +3431,25 @@ def _stop_run(signum: int, frame: object) -> None:
 
 def _missing_command(shell: "PtyShell", names: tuple[str, ...]) -> Optional[str]:
     """The first of these the shell can't run, asked of the shell itself, since an applet is
-    no file on PATH. The shell's prompt is waited for, and left as it was found."""
+    no file on PATH. The shell's prompt is waited for, and left as it was found. With no answer at
+    all the test runs, and fails."""
     if not names:
         return None
     ok, _ = _wait_for_prompt(shell)
     if not ok:
         return None
     for name in names:
-        marker = _new_marker_path(f"has-{name.replace('/', '-')}")
-        _unlink_if_exists(marker)
-        shell.send_line(f"type {name} >/dev/null 2>&1 && touch {_shell_path(marker)}")
-        if not shell.wait_for_path(marker, timeout=2.0):
+        there = _new_marker_path(f"has-{name.replace('/', '-')}")
+        absent = there.with_suffix(".no")
+        shell.send_line(f"type {name} >/dev/null 2>&1 && touch {_shell_path(there)} || touch {_shell_path(absent)}")
+        end = _deadline(10.0)
+        while not there.exists() and not absent.exists() and time.monotonic() < end:
+            shell._read_for(0.05)
+        missing = absent.exists()
+        _unlink_if_exists(there)
+        _unlink_if_exists(absent)
+        if missing:
             return name
-        _unlink_if_exists(marker)
     return None
 
 

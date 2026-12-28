@@ -5,7 +5,8 @@
 # action and cancelled the shell's thread: no output, a hang. Signals are named, not numbered,
 # since the numbers differ across systems. What a killed job reports on stderr differs between
 # versions of bash, so it is not compared. Every form is bounded: a wait that is not interrupted
-# takes the job's 2 seconds, and shows up as the wrong status.
+# takes the job's 5 seconds, and shows up as the wrong status. What a signal must find still
+# running waits for a file that the sender leaves after it.
 exec 2> /dev/null
 
 d="${TMPDIR:-/tmp}/exsh-trap-delivery.$$"
@@ -44,16 +45,16 @@ trap - USR2
 echo "-- from a job, while the shell starts subshells"
 trap 'echo got' USR2
 me=$$
-( sleep 0.1; kill -USR2 $me ) &
+( sleep 0.1; kill -USR2 $me; touch "$d/sent1" ) &
 i=0
-while [ $i -lt 20 ]; do ( : ); sleep 0.01; i=$((i + 1)); done
+while [ ! -e "$d/sent1" ] && [ $i -lt 500 ]; do ( : ); sleep 0.01; i=$((i + 1)); done
 wait
 echo "wait: $?"
 trap - USR2
 
 echo "-- during wait for a pid"
 trap 'echo "in trap: $(signame $?)"; false' USR2
-sleep 2 &
+sleep 5 &
 j=$!
 me=$$
 ( sleep 0.1; kill -USR2 $me ) &
@@ -68,7 +69,7 @@ trap - USR2
 
 echo "-- during wait for every job"
 trap 'echo got' USR1
-sleep 2 &
+sleep 5 &
 j=$!
 me=$$
 ( sleep 0.1; kill -USR1 $me ) &
@@ -81,8 +82,8 @@ trap - USR1
 echo "-- during a foreground command, after it"
 trap 'echo "in trap: $?"; false' USR1
 me=$$
-( sleep 0.1; kill -USR1 $me ) &
-( sleep 0.3; exit 4 )
+( sleep 0.1; kill -USR1 $me; touch "$d/sent2" ) &
+( wait_for "$d/sent2"; exit 4 )
 echo "after: $?"
 wait
 trap - USR1
@@ -98,8 +99,8 @@ echo "-- two signals, both run"
 trap 'echo a' USR1
 trap 'echo b' USR2
 me=$$
-( kill -USR1 $me; sleep 0.1; kill -USR2 $me ) &
-sleep 0.3
+( kill -USR1 $me; sleep 0.1; kill -USR2 $me; touch "$d/sent3" ) &
+wait_for "$d/sent3"
 echo "next"
 wait
 trap - USR1
@@ -130,7 +131,7 @@ done
 
 echo "-- a job does not keep the shell's trap"
 trap 'echo shell' USR1 TERM
-sleep 2 &
+sleep 5 &
 a=$!
 ( while :; do sleep 0.01; done ) &
 b=$!
@@ -208,7 +209,8 @@ echo "kills itself: $?"
 cat > "$d/job_kills" <<'EOF'
 me=$$
 ( sleep 0.1; kill $me ) &
-sleep 0.3
+n=0
+while [ "$n" -lt 500 ]; do sleep 0.01; n=$((n + 1)); done
 echo alive
 EOF
 sh "$d/job_kills"
@@ -216,15 +218,15 @@ echo "a job kills it: $?"
 cat > "$d/trap_exit" <<'EOF'
 trap 'echo "in trap: $?"; exit 7' USR1
 me=$$
-( sleep 0.1; kill -USR1 $me ) &
-( sleep 0.3; exit 4 )
+( sleep 0.1; kill -USR1 $me; touch "$1/sent4" ) &
+( n=0; while [ ! -e "$1/sent4" ] && [ "$n" -lt 500 ]; do sleep 0.01; n=$((n + 1)); done; exit 4 )
 echo alive
 EOF
-sh "$d/trap_exit"
+sh "$d/trap_exit" "$d"
 echo "a trap exits: $?"
 cat > "$d/trap_exit_wait" <<'EOF'
 trap 'echo got; exit 8' USR1
-sleep 2 &
+sleep 5 &
 j=$!
 me=$$
 ( sleep 0.1; kill -USR1 $me; ) &
@@ -235,7 +237,7 @@ sh "$d/trap_exit_wait"
 echo "a trap exits a wait: $?"
 cat > "$d/trap_in_script" <<'EOF'
 trap 'echo got' USR1
-sleep 2 &
+sleep 5 &
 j=$!
 me=$$
 ( sleep 0.1; kill -USR1 $me; ) &

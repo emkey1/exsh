@@ -2124,6 +2124,38 @@
             "expect": "match_bash"
         },
         {
+            "id": "bash_parity_command_line_options",
+            "name": "Options on the shell's own command line",
+            "category": "parity",
+            "description": "set's letters and -o, -O, -c, -s, -n, -- before a script; what is wrong is said.",
+            "script": "Tests/exsh/tests/bash_parity_command_line_options.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_startup_files",
+            "name": "Login and startup files",
+            "category": "parity",
+            "description": "-l and ~/.profile, -i and --rcfile, --norc and --noprofile.",
+            "script": "Tests/exsh/tests/bash_parity_startup_files.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_first_line",
+            "name": "The program a script's first line names",
+            "category": "parity",
+            "description": "Options, awk, cat and echo, a missing program, and env, in every position.",
+            "script": "Tests/exsh/tests/bash_parity_first_line.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_script_parameters",
+            "name": "Parameters of a script without arguments",
+            "category": "parity",
+            "description": "None of its caller's, however it was started.",
+            "script": "Tests/exsh/tests/bash_parity_script_parameters.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_stale_pwd",
             "name": "A $PWD handed down must name where we are",
             "category": "parity",

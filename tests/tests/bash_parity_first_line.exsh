@@ -1,0 +1,38 @@
+#!/usr/bin/env exsh
+# The program that a script's first line names runs it, with the options that stand there. The iOS app starts no program
+# from a file, and reads the line itself.
+d=first_line.$$
+rm -rf "$d"
+mkdir "$d" || exit 1
+cd "$d" || exit 1
+w() { printf '%s\n' "$2" "$3" "$4" > "$1"; chmod +x "$1"; }
+
+r() { "$@" 2> /dev/null; echo "rc=$?"; }
+w e '#!/bin/sh -e' false 'echo no'
+w u '#!   /bin/sh   -u   ' 'echo "$# $1"' 'echo "$nothing"; echo no'
+w s '#!/usr/bin/env -S sh -e' 'echo "env $*"' 'false; echo no'
+w a '#!/usr/bin/awk -f' 'BEGIN { print "awk", ARGC, ARGV[1] }' ''
+w c '#!/bin/cat' 'I am text' ''
+w o '#!/bin/echo  said by  ' '' ''
+w ne '#!/usr/bin/env no-such-program' 'echo no' ''
+w none '#!' 'echo "none $#"' ''
+r ./e
+r ./u one
+r ./s one two
+r ./a one
+r ./c
+r ./o one
+r ./ne
+r ./none one
+
+# In a pipeline, a substitution, the background, and started by a tool.
+./a one | cat
+x=$(./a two); echo "$x"
+./a three & wait $!; echo "rc=$?"
+r env ./a four
+r env ./e
+r sh -c 'exec ./a five'
+echo six | xargs ./a
+
+cd ..
+rm -rf "$d"

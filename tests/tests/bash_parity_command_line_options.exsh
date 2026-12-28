@@ -1,0 +1,47 @@
+#!/usr/bin/env exsh
+# How a shell is started: options before a script, -c or -s are set's own, combined or not, and end at the first word that
+# is none. $BASH is the shell that runs this.
+d=command_line_options.$$
+rm -rf "$d"
+mkdir "$d" || exit 1
+cd "$d" || exit 1
+printf 'echo "[$-] $# $*"; false; echo "went on"\n' > s
+printf 'echo before; if then\n' > bad
+
+r() { echo "--- $*"; "$BASH" "$@" 2> err < /dev/null; echo "rc=$?"; }
+r s a b
+r -e s a b
+r -eu s
+r +B s
+r -o errexit s -x
+r -euo pipefail s one
+r -e -o pipefail -u s one
+r -o nosuch s; grep -c 'nosuch: invalid option name' err
+r -O extglob -c 'case abab in +(ab)) echo yes;; esac'
+r +O extglob -c 'shopt -q extglob; echo $?'
+r -c 'echo "$0 $# $* $-"' zero one two
+r -ec 'false; echo no'
+r -ce 'false; echo no'
+r -c -e 'false; echo no'
+r -c -- 'echo "after --"'
+r -xc 'echo traced'; cat err
+r -- s a
+r - s a
+r -c; grep -c 'option requires an argument' err
+
+# -n runs nothing and says what is wrong.
+r -n s
+r -nc 'echo x'
+r -n bad; grep -c 'line 1' err
+
+# The commands on standard input, with and without parameters.
+echo 'echo "$# $1 $-"' | "$BASH" -s one two; echo "rc=$?"
+echo 'echo "$#"' | "$BASH" -s; echo 'echo "$#"' | "$BASH"
+echo 'echo "$# $1"' | "$BASH" -es -- -one two; echo "rc=$?"
+echo 'false; echo no' | "$BASH" -e; echo "rc=$?"
+
+# What it was started with is its own.
+"$BASH" -eu -c 'echo "$-"; "$BASH" -c "echo \$-"'; echo "$-"
+
+cd ..
+rm -rf "$d"

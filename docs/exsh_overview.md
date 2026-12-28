@@ -21,14 +21,25 @@ cmake --build build
 build/bin/exsh script.sh [arguments]
 ```
 
-`exsh` accepts the same tracing, bytecode inspection and run flags as the other front
-ends:
+Options come before the script, and those of one letter can be combined, as in `-euc`:
 
-- `-v` prints the generated version string and latest git tag.
+- `-a -e -f -m -u -v -x -B -C -E -T` and `-o <name>` are the options of `set`, and `+` in place
+  of `-` turns one off. `-O <name>` and `+O <name>` do the same for `shopt`.
+- `-s [args...]` reads the commands from standard input. The words after it are parameters.
+- `-n` checks the syntax and runs nothing. A mistake is reported, with status 2.
+- `-i` makes the shell interactive whatever it runs: it reads the startup file, and `$-` has an `i`.
+- `-l` or `--login` reads `/etc/profile` and `~/.profile` first, unless `--noprofile` is given. An
+  interactive login shell reads `~/.exshrc` too, which bash leaves to the profile.
+- `--rcfile <file>` names another startup file than `~/.exshrc`, and `--norc` means none.
+- `--posix` is `-o posix`, and `--` or `-` ends the options.
+- `--version`, or `-v` alone, prints the version.
 - `-c <command> [name] [args...]` executes an inline command string. When
   additional arguments follow the string, the first argument becomes `$0` for
   diagnostics and the remainder populate the positional parameters so inline
   runs match Bash semantics.
+
+The tracing, bytecode inspection and run flags are those of the other front ends:
+
 - `--dump-ast-json` writes the parsed program to stdout in JSON form.
 - `--dump-bytecode` disassembles the compiled bytecode before execution.
 - `--dump-bytecode-only` disassembles and exits without running the VM.
@@ -67,8 +78,8 @@ requires an argument` and exits with status `2`, mirroring Bash's behaviour.
 When `exsh` starts with a controlling TTY it first looks for `~/.exshrc`. If the
 file exists it is executed with caching disabled; requesting `exit` inside the
 file terminates the shell before the interactive loop begins.
-Job control is initialised after the RC hook runs. The runtime only enables job
-control when `exsh` owns the terminal; otherwise foreground/background helpers
+Job control starts before the file runs. The runtime only enables it
+when `exsh` owns the terminal; otherwise foreground/background helpers
 degrade gracefully.
 
 ### Prompt customisation

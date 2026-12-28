@@ -1,0 +1,26 @@
+#!/usr/bin/env exsh
+# A script started without arguments has none, whatever the shell that starts it was given.
+d=script_parameters.$$
+rm -rf "$d"
+mkdir "$d" || exit 1
+cd "$d" || exit 1
+printf '#!/bin/sh\necho "with: $# $*"; set -- x y; shift\n' > with
+printf 'echo "without: $# $*"; set -- x y; shift\n' > without
+chmod +x with without
+
+set -- a b c
+for s in ./with ./without; do
+    $s; $s one
+    ($s); (exec $s); $s | cat; echo "$($s)"; $s & wait
+    env $s; env $s one
+    sh $s; sh $s one two
+    sh -c 'exec "$@"' sh $s
+    sh -c 'exec sh "$1"' sh $s
+    echo "$# $*"
+done
+f() { ./without; echo "f: $# $*"; }
+f 1 2
+shift; echo "$# $*"
+
+cd ..
+rm -rf "$d"

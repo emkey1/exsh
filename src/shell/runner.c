@@ -33,15 +33,6 @@ extern char **environ;
 #endif
 
 #if defined(PSCAL_TARGET_IOS)
-static void shellRunnerFreeParamArray(char **values, int count) {
-    if (!values) {
-        return;
-    }
-    for (int i = 0; i < count; ++i) {
-        free(values[i]);
-    }
-    free(values);
-}
 #endif
 
 #if defined(PSCAL_TARGET_IOS)
@@ -99,7 +90,6 @@ static void runtimeDebugLog(const char *message) {
 #endif
 
 static PSCAL_THREAD_LOCAL int gShellSymbolTableDepth = 0;
-static PSCAL_THREAD_LOCAL VM *gShellThreadOwnerVm = NULL;
 
 #if defined(PSCAL_TARGET_IOS)
 static bool shellReadShebangLine(const char *path, char **out_line) {
@@ -158,43 +148,9 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     }
     shellDropNulls(source, length);
 
-    char **saved_params = gParamValues;
-    int saved_count = gParamCount;
-    bool saved_owned = gParamValuesOwned;
-
-    char **new_params = NULL;
-    int new_params_count = 0;
-    int new_count = 0;
-    if (argv) {
-        while (argv[1 + new_count]) {
-            new_count++;
-        }
-    }
-    bool replaced_params = false;
-    if (new_count > 0) {
-        new_params = (char **)calloc((size_t)new_count, sizeof(char *));
-        if (!new_params) {
-            free(source);
-            return -1;
-        }
-        new_params_count = new_count;
-        bool ok = true;
-        for (int i = 0; i < new_count; ++i) {
-            new_params[i] = strdup(argv[i + 1] ? argv[i + 1] : "");
-            if (!new_params[i]) {
-                shellRunnerFreeParamArray(new_params, i);
-                free(source);
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) {
-            return -1;
-        }
-        gParamValues = new_params;
-        gParamCount = new_count;
-        gParamValuesOwned = true;
-        replaced_params = true;
+    int param_count = 0;
+    while (argv && argv[0] && argv[1 + param_count]) {
+        param_count++;
     }
 
     const char *previous_arg0 = shellRuntimeGetArg0();
@@ -213,23 +169,12 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     bool exit_requested = false;
     ShellCwdScope cwd_scope;
     shellCwdScopeEnter(&cwd_scope);
-    int status = shellRunSource(source, path, &opts, &exit_requested);
+    int status = shellRuntimeSetParameters(argv + 1, param_count) ? shellRunSource(source, path, &opts, &exit_requested) : 126;
     shellCwdScopeLeave(&cwd_scope);
 
     shellRuntimeCallerBack(caller);
     shellRuntimeSetArg0(saved_arg0);
     free(saved_arg0);
-
-    /* gParamValues is one global for every thread. A script in a pipeline runs
-     * beside the shell, which may have swapped in an array that is not ours, and
-     * `set --` frees ours and makes its own. Free only what is still ours: a
-     * leaked array is small, an invalid free takes down the whole app on iOS. */
-    if (replaced_params && gParamValues == new_params) {
-        shellRunnerFreeParamArray(new_params, new_params_count);
-    }
-    gParamValues = saved_params;
-    gParamCount = saved_count;
-    gParamValuesOwned = saved_owned;
 
     free(source);
 
@@ -239,6 +184,7 @@ static int shellRunExshShebang(const char *path, char *const *argv) {
     return status;
 }
 
+extern int exsh_main(int argc, char **argv);
 extern int pascal_main(int argc, char **argv);
 extern int clike_main(int argc, char **argv);
 extern int rea_main(int argc, char **argv);
@@ -347,103 +293,98 @@ static const char *shellResolveToolName(const char *interpreter) {
     if (strcasecmp(base, "dascal") == 0) return "dascal";
     if (strcasecmp(base, "pscald") == 0) return "pscald";
     if (strcasecmp(base, "pscalasm") == 0) return "pscalasm";
-    if (strcasecmp(base, "sh") == 0) return "exsh";
-    if (strcasecmp(base, "exsh") == 0) return "exsh";
+    static const char *const kShells[] = {"sh", "bash", "exsh", "dash", "ash", "ksh", "zsh"};
+    for (size_t i = 0; i < sizeof(kShells) / sizeof(kShells[0]); ++i) {
+        if (strcasecmp(base, kShells[i]) == 0) return "exsh";
+    }
     return NULL;
 }
 
-int shellMaybeExecShebangTool(const char *path, char *const *argv) {
-    if (!path || !*path) {
-        return -1;
-    }
+/* Runs PATH if its first line gives it to a shell or a front end. Another program is not started here: *OTHER, unless that is
+ * NULL, gets the command that does it, for the caller to run and free. -1 when nothing was run. */
+int shellMaybeExecShebangTool(const char *path, char *const *argv, char ***other) {
     char *line = NULL;
-    if (!shellReadShebangLine(path, &line)) {
+    if (!path || !*path || !argv || !argv[0] || !shellReadShebangLine(path, &line)) {
         return -1;
     }
-
-    char *tokens[8];
-    size_t token_count = 0;
-    char *saveptr = NULL;
-    char *token = strtok_r(line, " \t", &saveptr);
-    while (token && token_count < 8) {
-        tokens[token_count++] = token;
-        token = strtok_r(NULL, " \t", &saveptr);
+    /* As Linux reads it: a name, and all that follows is one argument. For what runs here that is split into words. */
+    char *name = line;
+    char *rest = line + strcspn(line, " \t");
+    if (*rest) {
+        *rest++ = '\0';
+        rest += strspn(rest, " \t");
+        for (size_t length = strlen(rest); length > 0 && strchr(" \t", rest[length - 1]); --length) {
+            rest[length - 1] = '\0';
+        }
     }
-    if (token_count == 0) {
+    const char *base = strrchr(name, '/');
+    bool split = strcmp(base ? base + 1 : name, "env") != 0;
+    if (!split) {
+        char *end = rest + strcspn(rest, " \t");
+        const char after = *end;
+        *end = '\0';
+        if (shellResolveToolName(rest)) {
+            name = rest;
+            rest = after ? end + 1 : end;
+            split = true;
+        } else {
+            *end = after;
+        }
+    }
+    const char *tool_name = shellResolveToolName(name);
+    if (!*name || (!tool_name && !other)) {
         free(line);
         return -1;
     }
 
-    size_t interpreter_index = 0;
-    const char *interpreter = tokens[interpreter_index];
-    const char *base = strrchr(interpreter, '/');
-    base = base ? base + 1 : interpreter;
-    if (strcmp(base, "env") == 0 && token_count >= 2) {
-        interpreter_index = 1;
-        interpreter = tokens[interpreter_index];
+    char *words[32];
+    size_t word_count = 0;
+    if (split) {
+        char *saveptr = NULL;
+        for (char *word = strtok_r(rest, " \t", &saveptr); word && word_count < sizeof(words) / sizeof(words[0]);
+             word = strtok_r(NULL, " \t", &saveptr)) {
+            words[word_count++] = word;
+        }
+    } else if (*rest) {
+        words[word_count++] = rest;
     }
-    const char *tool_name = shellResolveToolName(interpreter);
-    if (!tool_name) {
+    const bool is_shell = tool_name && strcmp(tool_name, "exsh") == 0;
+    if (is_shell && word_count == 0) {
         free(line);
-        return -1;
-    }
-    if (strcasecmp(tool_name, "exsh") == 0) {
-        int status = shellRunExshShebang(path, argv);
-        free(line);
-        return status;
+        return shellRunExshShebang(path, argv);
     }
 
-    size_t shebang_argc = 0;
-    if (token_count > interpreter_index + 1) {
-        shebang_argc = token_count - (interpreter_index + 1);
-    }
     size_t script_argc = 0;
-    if (argv) {
-        while (argv[1 + script_argc]) {
-            script_argc++;
-        }
+    while (argv[1 + script_argc]) {
+        script_argc++;
     }
-
-    size_t total_args = 1 + shebang_argc + 1 + script_argc;
-    char **tool_argv = (char **)calloc(total_args, sizeof(char *));
-    if (!tool_argv) {
-        free(line);
-        return EXIT_FAILURE;
+    const size_t total_args = 1 + word_count + 1 + script_argc;
+    char **tool_argv = (char **)calloc(total_args + 1, sizeof(char *));
+    bool ok = tool_argv != NULL;
+    for (size_t i = 0; ok && i < total_args; ++i) {
+        const char *arg = i == 0 ? (tool_name ? tool_name : name)
+                          : i <= word_count ? words[i - 1]
+                          : i == word_count + 1 ? path
+                                                : argv[i - word_count - 1];
+        tool_argv[i] = strdup(arg);
+        ok = tool_argv[i] != NULL;
     }
-
-    bool ok = true;
-    size_t idx = 0;
-    tool_argv[idx++] = strdup(tool_name);
-    for (size_t i = 0; ok && i < shebang_argc; ++i) {
-        tool_argv[idx++] = strdup(tokens[interpreter_index + 1 + i]);
-        if (!tool_argv[idx - 1]) {
-            ok = false;
-        }
-    }
-    tool_argv[idx++] = strdup(path);
-    if (!tool_argv[idx - 1]) {
-        ok = false;
-    }
-    for (size_t i = 0; ok && i < script_argc; ++i) {
-        const char *arg = argv[1 + i];
-        tool_argv[idx++] = strdup(arg ? arg : "");
-        if (!tool_argv[idx - 1]) {
-            ok = false;
-        }
-    }
+    free(line);
 
     int status = EXIT_FAILURE;
-    if (ok) {
-        status = shellSpawnToolRunner(tool_name, (int)total_args, tool_argv);
+    if (!ok) {
+        fprintf(stderr, "%s: %s\n", path, strerror(ENOMEM));
+    } else if (!tool_name) {
+        *other = tool_argv;
+        return -1;
     } else {
-        fprintf(stderr, "%s: out of memory launching tool runner\n", tool_name);
+        status = is_shell ? exsh_main((int)total_args, tool_argv)
+                          : shellSpawnToolRunner(tool_name, (int)total_args, tool_argv);
     }
-
-    for (size_t i = 0; i < total_args; ++i) {
+    for (size_t i = 0; tool_argv && i < total_args; ++i) {
         free(tool_argv[i]);
     }
     free(tool_argv);
-    free(line);
     return status;
 }
 #endif
@@ -712,7 +653,6 @@ int shellRunSource(const char *source,
     VM *previous_vm_for_context = NULL;
     bool vm_context_swapped = false;
     bool vm_stack_dumped = false;
-    VM *previous_thread_owner = NULL;
     bool assigned_thread_owner = false;
     bool exit_flag = false;
     bool should_run_exit_trap = false;
@@ -744,6 +684,11 @@ int shellRunSource(const char *source,
             fprintf(stderr, "Parsing failed.\n");
         }
         exit_code = parser.syntax_error ? parser.syntax_error_status : 2;
+        goto cleanup;
+    }
+
+    if (options->parse_only) {
+        exit_code = EXIT_SUCCESS;
         goto cleanup;
     }
 
@@ -906,12 +851,11 @@ int shellRunSource(const char *source,
         }
         vm->frontendContext = vm_shell_ctx;
     }
-    previous_thread_owner = gShellThreadOwnerVm;
-    if (!gShellThreadOwnerVm) {
-        gShellThreadOwnerVm = vm;
+    if (!shellOwnerVm()) {
+        shellSetOwnerVm(vm);
         assigned_thread_owner = true;
     }
-    vm->threadOwner = gShellThreadOwnerVm ? gShellThreadOwnerVm : vm;
+    vm->threadOwner = shellOwnerVm();
     vm->trace_head_instructions = options->vm_trace_head > 0 ? options->vm_trace_head : 0;
     previous_vm_for_context = shellSwapCurrentVm(vm);
     vm_context_swapped = true;
@@ -1038,7 +982,7 @@ cleanup:
         shellRuntimeKeepLineState(vm_shell_ctx);
     }
     if (assigned_thread_owner) {
-        gShellThreadOwnerVm = previous_thread_owner;
+        shellSetOwnerVm(NULL);
     }
     if (using_shared_vm) {
         shellVmRelease(vm);

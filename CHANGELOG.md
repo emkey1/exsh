@@ -34,6 +34,13 @@ only. One entry per release that changes exsh.
   character, so `case "$x" in *"("*)` finds one. Long texts, which could take for ever, take
   milliseconds. `${x//*/-}` gives one dash instead of two.
 - `EPOCHSECONDS`, `EPOCHREALTIME` and `FUNCNEST`.
+- `exsh` takes the options of a shell: those of `set`, as in `exsh -eu script` and `exsh -xc 'cmd'`,
+  `-o pipefail`, `-O extglob`, `-s`, `-n` to check the syntax, `-i`, `-l`, `--rcfile`, `--norc`,
+  `--noprofile` and `--`. It knew `-c` and refused the rest. `$BASH` names the shell that runs the script.
+- A script that is started without arguments has none. One without `#!` saw those of the script or
+  function that started it.
+- The prompt has its terminal back after a command that was killed or stopped while the terminal was
+  set up for it. What was typed then didn't show.
 - A function that calls itself without end, and commands or expansions thousands of levels deep, end
   with an error. They crashed the shell, or kept it busy for ever.
 - `exsh FILE` and `source FILE` refuse a file that is a program, with status 126. A NUL in a script
@@ -124,6 +131,17 @@ only. One entry per release that changes exsh.
   program beside it or in another tab ends. Ctrl-C can't hang `yes`, `top`, `watch`, `curl` or `tail`.
 - iOS and Mac apps: every program in one of PSCAL's languages took 0.2 seconds longer than it needed. A
   script that runs a hundred of them is 20 seconds faster.
+- iOS and Mac apps: the program and the options on a script's first line count, as in `#!/bin/sh -e` and
+  `#!/usr/bin/awk -f`, and one that isn't there is an error. All of them ran as scripts of the shell.
+- iOS and Mac apps: `env /bin/sh`, `xargs /usr/bin/awk` and `exec /bin/ls` find the tools by path, as a
+  command line does.
+- iOS and Mac apps: a signal for a script that `env`, `nohup`, `timeout`, `xargs` or `find -exec` runs
+  reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
+- iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.
+- iOS and Mac apps: `timeout` has GNU's options and status: `-k`, `-f`, `-p`, `-v`, 137 after a `KILL`. A
+  signal for `timeout` goes to its command.
+- iOS and Mac apps: `micro` can be killed, and its tab closed, without ending the app. Two of them no longer
+  save new files into each other's folder, and one opens a file with a backup of unsaved text, where it hung.
 - iOS and Mac apps: `./notes.txt` is refused with status 126 when the file has no execute bit. It was
   read as a script. A file that starts with `#!` still runs without the bit.
 - Ctrl-C while `--native` is still compiling ends the program. It then ran after all, in the VM.
