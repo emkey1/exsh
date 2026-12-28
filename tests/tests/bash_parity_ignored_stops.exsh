@@ -1,0 +1,14 @@
+# What a script ignores, the programs that it starts ignore as well: the three signals that stop a program at the
+# terminal, too.
+set -m
+for signal in TSTP TTIN TTOU; do
+    for program in 'sleep 0.6' 'sleep 0.6 | cat' '(sleep 0.6; echo inside)' '"$BASH" -c "sleep 0.6; :"' 'sleep 0.6 & wait'; do
+        "$BASH" -c "trap '' $signal; $program; echo gave \$?; exit 5" & job=$!
+        sleep 0.2; kill -$signal -- -$job
+        wait $job; echo "$signal, $program: $?"
+        kill -KILL -- -$job 2>/dev/null
+    done
+    "$BASH" -c "trap '' $signal; \"\$BASH\" -c 'trap \"echo caught\" $signal; trap -p $signal; kill -$signal \$\$; echo on it goes'"
+done
+echo "- a trap that was there before the job control"
+"$BASH" -c 'trap "echo caught" TTIN TTOU; set -m; kill -TTIN $$; kill -TTOU $$; echo on it goes'

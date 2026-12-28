@@ -77,6 +77,17 @@ only. One entry per release that changes exsh.
 - In a script with `set -m`, what a subshell or a function in a pipeline runs leaves the terminal to
   the command in front, and can read it when it is in front. It could be stopped for good. A subshell
   has no job control of its own until it says `set -m`, and `kill -- -$!` reaches a whole pipeline.
+- A script or a subshell with `set -m` that is started with `&` at a prompt stays behind it. On a Mac and
+  on Linux it took the terminal, and the shell that was being typed in ended. In a pipeline, or with its
+  input from a file, its commands get the terminal, and keep it while the rest of the pipeline starts. They
+  were stopped for using it.
+- `kill %1` sends the signal, to all of the job, and is done. With `-CONT` it waited until the job had
+  ended, and a job that ignores or handles `TERM` was taken for one that had died of it. A job that is
+  stopped goes on when it gets `TERM` or `HUP`, to end of them.
+- `wait` is done with a job that has stopped, with 128 + the signal, and `wait -f` waits for its end. It
+  waited for ever.
+- What a script ignores by `trap '' TSTP`, `TTIN` or `TTOU` the programs it starts ignore too. They were
+  stopped, and the script waited for them.
 - `ERR`, `DEBUG` and `RETURN` traps run for what the text of another trap does, and a trap that a
   subshell sets there runs too. A `DEBUG` trap rests while a sourced file runs, unless `set -T` hands
   it on.
@@ -138,6 +149,8 @@ only. One entry per release that changes exsh.
 - iOS and Mac apps: a signal for a script that `env`, `nohup`, `timeout`, `xargs` or `find -exec` runs
   reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
 - iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.
+- iOS and Mac apps: the last command of a pipeline keeps the terminal while the ones before it start. `stty`
+  there could end with "Interrupted system call".
 - iOS and Mac apps: `top` keeps to its interval. One second took it 1.4.
 - iOS and Mac apps: `timeout` has GNU's options and status: `-k`, `-f`, `-p`, `-v`, 137 after a `KILL`. A
   signal for `timeout` goes to its command.

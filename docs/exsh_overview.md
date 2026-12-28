@@ -315,11 +315,14 @@ process. Ctrl-C ends the script if it ended the command; a command that dealt wi
 the script going, though a trap still runs. Ctrl-Z stops them all, and they go on together.
 A job started with `&` ignores Ctrl-C and Ctrl-\, and if the terminal is its stdin it reads
 `/dev/null`. `kill %1` signals the job's commands one by one. `set -m` turns job control on
-in a script, for its subshells too, and `set +m` turns it off at a prompt. A script run as a
-command, as `sh file` or `./file`, has no job control however it was started; on iOS it runs on a
-thread of its own, so Ctrl-Z parks it and `fg` goes on. The last stage of a pipeline runs on the
-prompt's own thread there, which cannot park, so Ctrl-Z ends a script in that place, and the
-prompt shows it stopped.
+in a script, for its subshells too, and `set +m` turns it off at a prompt. Such a script has the
+terminal only if it is in front itself: started with `&`, it leaves the terminal with the prompt,
+and a command of it that uses the terminal is stopped. With job control `kill %1` reaches
+everything the job has started, and `wait` is done with a job that has stopped: its status is
+128 + the signal, and `wait -f` waits for its end. A script run as a command, as `sh file` or
+`./file`, has no job control however it was started; on iOS it runs on a thread of its own, so
+Ctrl-Z parks it and `fg` goes on. The last stage of a pipeline runs on the prompt's own thread
+there, which cannot park, so Ctrl-Z ends a script in that place, and the prompt shows it stopped.
 
 ## Accessing core and extended builtins
 

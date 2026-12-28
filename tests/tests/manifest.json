@@ -1411,6 +1411,30 @@
       "expect": "match_bash"
     },
     {
+      "id": "bash_parity_wait_stopped_job",
+      "name": "wait is done with a job that has stopped",
+      "category": "parity",
+      "description": "With job control, wait gives 128 + the signal for a job that has stopped or does so meanwhile, by pid and by number, says which ones it leaves, and wait -n passes them by; the job stays, goes on and ends as itself. With no job control wait stays with it.",
+      "script": "Tests/exsh/tests/bash_parity_wait_stopped_job.exsh",
+      "expect": "match_bash"
+    },
+    {
+      "id": "bash_parity_kill_by_number",
+      "name": "kill %n sends the signal and is done",
+      "category": "parity",
+      "description": "Stops, continues and other signals for a job by its number reach the whole of it and are not waited for; what the job makes of them is its own affair and its own status; TERM and HUP let a stopped job go on, to end of them.",
+      "script": "Tests/exsh/tests/bash_parity_kill_by_number.exsh",
+      "expect": "match_bash"
+    },
+    {
+      "id": "bash_parity_ignored_stops",
+      "name": "A program ignores the stop signals that its script ignores",
+      "category": "parity",
+      "description": "trap '' TSTP, TTIN or TTOU in a script holds for the commands, pipelines, subshells, jobs and scripts it starts, and a script started that way can't trap them.",
+      "script": "Tests/exsh/tests/bash_parity_ignored_stops.exsh",
+      "expect": "match_bash"
+    },
+    {
       "id": "bash_parity_substitution_beside_job",
       "name": "A job's substitutions leave the shell's stdout alone",
       "category": "parity",

@@ -70,9 +70,10 @@ signalled INT ended_stage 'touch up; true | sleep 5; echo no'
 signalled INT wait_trap 'trap "echo int" INT; sleep 5 & touch up; wait; echo "next $?"'
 signalled INT open_trap 'trap "echo int; exit 3" INT; touch up; read x < p; echo no'
 signalled INT exit_trap_substitution 'trap "echo bye" EXIT; touch up; x=$(sleep 5); echo no'
-# A job in the background doesn't hear INT and QUIT, although the shell has a trap for them.
-signalled INT job 'trap "echo int" INT; sleep 0.5 & touch up; wait; echo "wait $?"; wait $!; echo "job $?"'
-signalled QUIT job_quit 'trap "echo quit" QUIT; sleep 0.5 & touch up; wait; echo "wait $?"; wait $!; echo "job $?"'
+# A job in the background doesn't hear INT and QUIT, although the shell has a trap for them. It is still there when
+# they come, on a slow machine too.
+signalled INT job 'trap "echo int" INT; sleep 2 & touch up; wait; echo "wait $?"; wait $!; echo "job $?"'
+signalled QUIT job_quit 'trap "echo quit" QUIT; sleep 2 & touch up; wait; echo "wait $?"; wait $!; echo "job $?"'
 
 cd /
 rm -rf "$d"

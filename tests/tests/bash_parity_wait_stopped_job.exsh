@@ -1,0 +1,34 @@
+# With job control `wait` is done with a job that has stopped, as its end may never come. With none it waits for that.
+warnings="${TMPDIR:-/tmp}/wait_stopped_job.$$"
+say() { [ "$1" -gt 128 ] && echo "$2: stopped by $(kill -l $(($1 - 128)))" || echo "$2: gave $1"; }
+warned() { grep -q 'job 1.*stopped' "$warnings" && echo "warned" || echo "said nothing"; }
+
+exec 2>/dev/null # When bash reports a job that a signal ended depends on its version, and is not the matter here.
+set -m
+sleep 30 & first=$!
+kill -STOP $first; sleep 0.2
+wait $first; say $? "by its pid"
+wait %1 2> "$warnings"; say $? "by its number"; warned
+wait 2> "$warnings"; say $? "all"; warned
+wait -n; say $? "the next"
+sleep 0.3 & second=$!
+wait 2> "$warnings"; say $? "all, with one that runs"; warned
+kill -0 $second; echo "is the other one there: $?"
+jobs -s | grep -c 'sleep 30'
+kill -KILL %1; sleep 0.2; wait
+
+echo "- it stops while it is waited for"
+sh -c 'sleep 0.3; kill -STOP $$; exit 3' & job=$!
+wait $job; say $? "by its pid"
+kill -CONT %1; wait $job; say $? "it goes on"
+sh -c 'sleep 0.3; kill -STOP $$; exit 3' &
+wait 2> "$warnings"; say $? "all"; warned
+kill -CONT %1; wait %1; say $? "it goes on"
+
+echo "- with no job control"
+set +m
+sh -c 'kill -STOP $$; exit 5' & job=$!
+{ sleep 0.5; kill -CONT $job; } &
+wait $job; say $? "by its pid"
+wait
+rm -f "$warnings"

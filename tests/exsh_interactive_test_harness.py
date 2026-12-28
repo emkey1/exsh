@@ -1105,29 +1105,32 @@ def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]
                 term.set_size(400, 40)
                 term.send_line('cd "$HOME"')
             begin = len(term.output)
-            term.send_line(f'echo go""_ahead; {line}')
-            end = _deadline(limit)
-            while "go_ahead" not in term.output[begin:] and time.monotonic() < end:
-                term._read_for(0.02)
-            term._pump(0.3)
-            for key in keys:
-                if isinstance(key, bytes):
-                    term.send(key)
-                    term._pump(0.15)
-                elif isinstance(key, tuple):
-                    end = _deadline(limit)
-                    while f"out_{key[0]}" not in term.output[begin:] and time.monotonic() < end:
-                        term._read_for(0.02)
-                    term._pump(0.3)
-                elif isinstance(key, str):
-                    term.send_line(key)
-                    term._pump(0.15)
-                else:
-                    term._pump(key)
-            term.send_line('s=$?; trap - INT; echo "st"_$s')
-            end = _deadline(limit)
-            while not re.search(r"st_\d+\n", term.output[begin:]) and time.monotonic() < end:
-                term._read_for(0.05)
+            try:
+                term.send_line(f'echo go""_ahead; {line}')
+                end = _deadline(limit)
+                while "go_ahead" not in term.output[begin:] and time.monotonic() < end:
+                    term._read_for(0.02)
+                term._pump(0.3)
+                for key in keys:
+                    if isinstance(key, bytes):
+                        term.send(key)
+                        term._pump(0.15)
+                    elif isinstance(key, tuple):
+                        end = _deadline(limit)
+                        while f"out_{key[0]}" not in term.output[begin:] and time.monotonic() < end:
+                            term._read_for(0.02)
+                        term._pump(0.3)
+                    elif isinstance(key, str):
+                        term.send_line(key)
+                        term._pump(0.15)
+                    else:
+                        term._pump(key)
+                term.send_line('s=$?; trap - INT; echo "st"_$s')
+                end = _deadline(limit)
+                while not re.search(r"st_\d+\n", term.output[begin:]) and time.monotonic() < end:
+                    term._read_for(0.05)
+            except OSError:
+                pass  # The shell is gone, and says no more.
             text = term.output[begin:]
             status = re.search(r"st_(\d+)", text)
             words = re.findall(r"out_(\w*)", text)
@@ -1334,9 +1337,9 @@ def scenario_kill_ends_a_tool_at_the_terminal(shell: PtyShell) -> tuple[bool, st
     """
     if "ios-host" not in str(shell.executable):
         return True, "for the app's shell"
-    kill = ("{ sleep 0.6; for d in /proc/[0-9]*; do c= p=; while read k v; do case $k in "
+    kill = ("{ hit=; while [ -z $hit ]; do sleep 0.6; for d in /proc/[0-9]*; do c= p=; while read k v; do case $k in "
             "Name:) c=$v;; PPid:) p=$v;; esac; done < $d/status; "
-            'if [ "$c" = NAME ] && [ "$p" = $$ ]; then kill -SIG ${d#/proc/}; fi; done; } 2> /dev/null & ')
+            'if [ "$c" = NAME ] && [ "$p" = $$ ]; then kill -SIG ${d#/proc/}; hit=1; fi; done; done; } 2> /dev/null & ')
     cases = []
     for name, line in (
         ("cat", "cat"), ("sort", "sort"), ("wc", "true; wc -l"), ("tee", "tee f"),
@@ -1371,8 +1374,9 @@ def _nothing_left_of_job(shell: PtyShell) -> bool:
     if "ios-host" not in str(shell.executable):
         return True
     marker = _new_marker_path("no-tasks-left")
-    shell.send_line(f"ps | grep -qv 'CMD\\|kernel\\|shell\\|ps$\\|grep' || touch {_shell_path(marker)}")
-    gone = shell.wait_for_path(marker, timeout=2.0)
+    shell.send_line("for i in {1..%d}; do ps | grep -qv 'CMD\\|kernel\\|shell\\|ps$\\|grep' || { touch %s; break; }; sleep 0.1; done"
+                    % (20 * PATIENCE, _shell_path(marker)))
+    gone = shell.wait_for_path(marker, timeout=4.0)
     _unlink_if_exists(marker)
     return gone
 
@@ -2398,6 +2402,79 @@ def scenario_a_job_has_the_terminal_from_its_start(shell: PtyShell) -> tuple[boo
     return (True, "") if got == "150" else (False, f"got {got!r}, want 150 rounds and no job")
 
 
+def scenario_stages_begin_and_the_terminal_stays(shell: PtyShell) -> tuple[bool, str]:
+    """The last stage uses the terminal all the while that the ones before it begin."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("terminal_stays")
+    _unlink_if_exists(marker)
+    out = _shell_path(marker)
+    shell.send_line(
+        "true | true | \"$BASH\" -c 'end=$((${EPOCHREALTIME/./} + 900000)); "
+        "while [ ${EPOCHREALTIME/./} -lt $end ]; do stty echo <&2 || exit; done'; "
+        f'echo "$? $(jobs)" >> {out}'
+    )
+    if not shell.wait_for_path(marker, timeout=15.0):
+        return False, "the pipeline did not end"
+    shell._pump(0.1)
+    got = marker.read_text().strip()
+    _unlink_if_exists(marker)
+    return (True, "") if got == "0" else (False, f"got {got!r}, want 0 and no job")
+
+
+def scenario_the_terminal_stays_further_in(shell: PtyShell) -> tuple[bool, str]:
+    """A stage that says `set -m` hands the terminal on to its own commands. The stages that begin after it, and the
+    shell that starts them, leave it there."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("terminal_further")
+    _unlink_if_exists(marker)
+    out = _shell_path(marker)
+    uses = "(set -m; (stty echo <&2) || exit 9)"
+    shell.send_line("bad=0; end=$((SECONDS + 3))")
+    shell.send_line(
+        f"while ((SECONDS < end)); do true | {uses}; ((bad += $?)); true | {uses} | cat; ((bad += PIPESTATUS[1])); "
+        f'{uses} | cat; ((bad += PIPESTATUS[0])); done; echo "$bad $(jobs)" >> {out}'
+    )
+    if not shell.wait_for_path(marker, timeout=30.0):
+        return False, "the loop did not end"
+    shell._pump(0.1)
+    got = marker.read_text().strip()
+    _unlink_if_exists(marker)
+    return (True, "") if got == "0" else (False, f"got {got!r}, want 0 and no job")
+
+
+def scenario_monitor_in_a_script(shell: PtyShell) -> tuple[bool, str]:
+    """`set -m` in a script or a subshell: behind the prompt it leaves the terminal where it is, and in front its
+    commands get it, in a pipeline or with its input from elsewhere, too. Without the terminal the shell that was being
+    typed in read an end of its input, and was gone."""
+    behind = 'set -m; sleep 0.6; sleep 0.6; echo out""_$?'
+    front = 'set -m; stty echo <&2; echo out""_$?; stty echo <&2; echo out""_$?'
+    cases = [
+        (f"\"$BASH\" -c '{behind}' &", ['echo out""_here', ("0",)], "0 here 0"),
+        (f"({behind}) &", ['echo out""_here', ("0",)], "0 here 0"),
+        (f"\"$BASH\" -c '{front}'", [], "0 0 0"),
+        (f"true | \"$BASH\" -c '{front}'", [], "0 0 0"),
+        (f"\"$BASH\" -c '{front}' < /dev/null", [], "0 0 0"),
+        (f"({front})", [], "0 0 0"),
+        (f"\"$BASH\" -c '({front}); stty echo <&2; echo out\"\"_$?'", [], "0 0 0 0"),
+        (f"true | ({front})", [], "0 0 0"),
+        (f"({front}) < /dev/null", [], "0 0 0"),
+        (f"true | (set -m; true | stty echo <&2; echo out\"\"_$?) | cat", [], "0 0"),
+    ]
+    if "ios-host" not in str(shell.executable):
+        # What uses the terminal behind the prompt is stopped, and the script goes on. A tool of the app's shell stops
+        # with the thread that it shares with the script.
+        behind = 'set -m; sleep 0.6; stty echo <&2; echo out""_$?'
+        cases += [
+            (f"\"$BASH\" -c '{behind}' &", ['echo out""_here', ("150",)], "0 here 150"),
+            (f"({behind}) &", ['echo out""_here', ("150",)], "0 here 150"),
+        ]
+    return _typed_cases(shell, cases)
+
+
 def scenario_a_prompt_outlives_sigterm(shell: PtyShell) -> tuple[bool, str]:
     """`kill 0` at a prompt is for what runs in the shell's group, not for the shell."""
     ok, reason = _wait_for_prompt(shell)
@@ -3165,6 +3242,24 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_terminal_from_the_start",
         name="A command that sets the terminal at once is not stopped for it",
         run=scenario_a_job_has_the_terminal_from_its_start,
+        needs=("stty",),
+    ),
+    Scenario(
+        test_id="interactive_terminal_stays",
+        name="A pipeline keeps the terminal while its stages begin",
+        run=scenario_stages_begin_and_the_terminal_stays,
+        needs=("stty",),
+    ),
+    Scenario(
+        test_id="interactive_terminal_stays_further_in",
+        name="What a stage puts in front keeps the terminal while the others begin",
+        run=scenario_the_terminal_stays_further_in,
+        needs=("stty",),
+    ),
+    Scenario(
+        test_id="interactive_monitor_in_a_script",
+        name="set -m in a script takes the terminal only where the script is in front",
+        run=scenario_monitor_in_a_script,
         needs=("stty",),
     ),
     Scenario(
