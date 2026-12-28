@@ -1,0 +1,48 @@
+name: CI
+
+# Builds this repository alone, as the README says, against the newest pscal-core (CMake fetches it), and runs its
+# suite. The umbrella (emkey1/pscal) runs the same suite on its own build, with every script
+# translated to C, and in the shell of the iOS and Mac apps.
+# If pscal-core has a branch of the same name as this one, that is what it is built against, so a change that needs one
+# there too can be tried before either is on main.
+# Every action is pinned by commit, with its release in the comment: a tag can be moved to other code.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Signals, terminals and stdio are not the same on a Mac, and faults that only it has got through before.
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The scripts are compared with a bash of today. A Mac comes with one of 2007.
+      - name: Install bash
+        if: runner.os == 'macOS'
+        run: brew install bash
+      - name: Configure
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          core="$RUNNER_TEMP/pscal-core"
+          if [ "$BRANCH" != main ] &&
+             git clone --depth 1 --branch "$BRANCH" https://github.com/emkey1/pscal-core "$core"; then
+            cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_PSCAL_CORE="$core"
+          else
+            cmake -S . -B build
+          fi
+      - name: Build
+        run: cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
+      - name: Test
+        env:
+          EXSH_TEST_JOBS: 4   # scripts at a time
+        run: ctest --test-dir build --output-on-failure --no-tests=error
