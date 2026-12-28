@@ -1,6 +1,8 @@
 #!/usr/bin/env exsh
 
-# The shell's own watch (smallclue's, where -c is a count) exists only in the iOS build;
+# What the apps' own watch runs that is none of their tools: a script, also one in the current folder without a ./, a
+# front end, and a line for the shell. And a script from each of their other tools that start a program.
+# That watch (smallclue's, where -c is a count) exists only in the iOS build;
 # a host build would run the system's procps watch, whose -c means colour, and loop or
 # fail on whatever terminal it finds. Tests/run_exsh_ios_host_tests.sh runs this one.
 # The harness treats exit code 77 as a skip.
@@ -8,45 +10,45 @@ if [ "${RUN_VPROC_TESTS:-0}" != "1" ]; then
     exit 77
 fi
 
-tmp=".tmp-watch-local-script-$$"
+tmp="${TMPDIR:-/tmp}/exsh-watch-script.$$"
 rm -rf "$tmp"
-mkdir "$tmp" || exit 1
+mkdir -p "$tmp"
 cd "$tmp" || exit 1
 
 cat > foo <<'EOF'
 #!/bin/sh
-echo watch-script-ok
+echo "$0 with $#: $*"
+exit 3
 EOF
 chmod +x foo || exit 1
+echo 'int main() { printf("a front end\n"); return 4; }' > prog.cl
 
-out_foo="$(watch -n 0.05 -c 1 foo 2>&1)"
-status_foo=$?
-out_dot="$(watch -n 0.05 -c 1 ./foo 2>&1)"
-status_dot=$?
+for name in foo ./foo; do
+    out="$(watch -n 0.05 -c 2 "$name" a 'b c' 2>&1)"
+    echo "$name: $?"
+    grep ' with ' <<< "$out"
+done
+out="$(watch -n 0.05 -c 1 clike --no-cache prog.cl 2>&1)"
+echo "clike: $?"
+grep 'front end' <<< "$out"
+out="$(watch -n 0.05 -c 1 'ls foo prog.cl | wc -l; exit 5' 2>&1)"
+echo "a line: $?"
+tail -1 <<< "$out" | tr -d ' '
+out="$(watch -n 0.05 -c 1 not-here 2>&1)"
+echo "nothing there: $?"
+grep -c 'not found' <<< "$out"
 
-if [[ "$out_foo" == *"command not found"* ]]; then
-    echo "watch-local:foo-resolve:fail"
-else
-    echo "watch-local:foo-resolve:ok"
-fi
+# In a variable, `time` is the tool and not the shell's own word.
+for tool in time env 'env X=1' nohup 'timeout 9' 'command time' 'xargs' 'find prog.cl -exec' ''; do
+    out="$(echo 'x y' | $tool ./foo a b $([[ $tool = find* ]] && echo '{} ;') 2>&1)"
+    echo "$tool: $? $(grep ' with ' <<< "$out")"
+done
+for tool in '' time xargs env; do
+    $tool ./prog.cl < /dev/null > out 2>&1
+    echo "$tool, no program: $? $(grep -o 'Permission.*' out)"
+done
+printf '#!/bin/sh\necho without the bit\n' > bar
+./bar
 
-if [[ "$out_dot" == *"command not found"* ]]; then
-    echo "watch-local:dot-resolve:fail"
-else
-    echo "watch-local:dot-resolve:ok"
-fi
-
-if [[ "$status_foo" -eq 127 ]]; then
-    echo "watch-local:foo-status:fail"
-else
-    echo "watch-local:foo-status:ok"
-fi
-
-if [[ "$status_dot" -eq 127 ]]; then
-    echo "watch-local:dot-status:fail"
-else
-    echo "watch-local:dot-status:ok"
-fi
-
-cd ..
+cd /
 rm -rf "$tmp"

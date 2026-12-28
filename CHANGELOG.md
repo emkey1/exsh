@@ -109,6 +109,11 @@ only. One entry per release that changes exsh.
   paste of more than 4 KB arrives in order also when the program doesn't read at once.
 - iOS and Mac apps: `command -v`, `type`, `which` and `hash` find every tool. They missed 44,
   `mkdir`, `tar` and `awk` among them. `explore FILE` opens the Code Explorer (since V.1R36).
+- iOS and Mac apps: `watch ./script`, `watch pascal prog.pas` and `watch 'ls | wc -l'` show what
+  they print. They said "No child processes". `command time ./script` finds the script.
+- iOS and Mac apps: `./notes.txt` is refused with status 126 when the file has no execute bit. It was
+  read as a script. A file that starts with `#!` still runs without the bit.
+- Ctrl-C while `--native` is still compiling ends the program. It then ran after all, in the VM.
 
 ## 2.1.0 (PSCAL V.1R35)
 

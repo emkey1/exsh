@@ -1183,12 +1183,12 @@
         },
         {
             "id": "watch_local_script_path_ios",
-            "name": "watch resolves local scripts (vproc)",
+            "name": "watch and the other tools that start programs run scripts (vproc)",
             "category": "jobs",
-            "description": "On iOS/vproc, watch should resolve local scripts for both foo and ./foo forms instead of returning command-not-found.",
+            "description": "In the apps watch runs a script (foo and ./foo), a front end and a line for the shell, shows what they print and ends with their status (it said 'No child processes'). time, env, nohup, timeout, xargs and find run a script too, and a file that is none is refused.",
             "script": "Tests/exsh/tests/watch_local_script_path_ios.exsh",
             "expect": "runtime_ok",
-            "expected_stdout": "watch-local:foo-resolve:ok\nwatch-local:dot-resolve:ok\nwatch-local:foo-status:ok\nwatch-local:dot-status:ok"
+            "expected_stdout": "foo: 3\n./foo with 2: a b c\n./foo with 2: a b c\n./foo: 3\n./foo with 2: a b c\n./foo with 2: a b c\nclike: 4\na front end\na line: 5\n2\nnothing there: 127\n1\ntime: 3 ./foo with 2: a b\nenv: 3 ./foo with 2: a b\nenv X=1: 3 ./foo with 2: a b\nnohup: 3 ./foo with 2: a b\ntimeout 9: 3 ./foo with 2: a b\ncommand time: 3 ./foo with 2: a b\nxargs: 123 ./foo with 4: a b x y\nfind prog.cl -exec: 0 ./foo with 3: a b prog.cl\n: 3 ./foo with 2: a b\n, no program: 126 Permission denied\ntime, no program: 126 Permission denied\nxargs, no program: 126 Permission denied\nenv, no program: 126 Permission denied\nwithout the bit"
         },
         {
             "id": "watch_top_vproc",
