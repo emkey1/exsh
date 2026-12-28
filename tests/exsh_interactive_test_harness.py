@@ -38,7 +38,8 @@ REPO_ROOT = _find_repo_root()
 DEFAULT_EXE = REPO_ROOT / "build" / "ios-host" / "bin" / "exsh"
 DEFAULT_TIMEOUT = 2.0
 # Seconds a program has until it shows something. Run with --native it is compiled first.
-PROGRAM_STARTS = 60.0
+PROGRAM_STARTS = 180.0
+SIMPLE_WEB_SERVER = "Examples/clike/base/simple_web_server"
 # How many times longer every pause and limit is: for a machine that is slow or busy.
 PATIENCE = float(os.environ.get("EXSH_TERMINAL_PATIENCE") or 1)
 MARKER_DIR = REPO_ROOT / ".tmp_tests" / "exsh_interactive"
@@ -60,6 +61,7 @@ class Scenario:
     env: Optional[dict[str, str]] = None
     # Commands the scenario runs that a build may not have: watch and top are the iOS
     # flavour's applets, and a macOS host has neither. Without one it is skipped, not failed.
+    # A path among them is a program of the tree the tests run in, which exsh's own repository lacks.
     needs: tuple[str, ...] = ()
 
 
@@ -1035,6 +1037,40 @@ def scenario_ctrl_c_script_with_job_control(shell: PtyShell) -> tuple[bool, str]
     return ok, reason or "Ctrl-C ended the script after its first command"
 
 
+def scenario_a_script_s_subshells_and_the_terminal(shell: PtyShell) -> tuple[bool, str]:
+    """With `set -m` a script's command in front has the terminal, whatever a subshell in the background starts, and a
+    command in a subshell in front reads it."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    out = _new_marker_path("subshell-terminal")
+    script = _new_marker_path("subshell-terminal").with_suffix(".sh")
+    _unlink_if_exists(out)
+    to = _shell_path(out)
+    script.write_text(f"""set -m
+( sleep 0.3; sleep 0.3 | cat; echo job >> {to} ) &
+head -n 1 >> {to}
+echo "head $?" >> {to}
+wait
+( sleep 0.1; head -n 1 >> {to}; echo "subshell $?" >> {to} )
+echo "script $?" >> {to}
+""")
+    name = "sh" if "ios-host" in str(shell.executable) else str(shell.executable)
+    shell.send_line(f"{name} {_shell_path(script)}")
+    want = ["job", "one", "head 0", "two", "subshell 0", "script 0"]
+    for lines, typed in ((1, "one"), (3, "two"), (6, "")):
+        end = _deadline(5.0)
+        while time.monotonic() < end and (not out.exists() or len(out.read_text().splitlines()) < lines):
+            shell._read_for(0.05)
+        shell._pump(0.3)
+        if typed:
+            shell.send_line(typed)
+    got = out.read_text().splitlines() if out.exists() else []
+    _unlink_if_exists(out)
+    _unlink_if_exists(script)
+    return (True, "") if got == want else (False, f"got {got}, want {want}")
+
+
 CTRL_C = b"\x03"
 CTRL_D = b"\x04"
 CTRL_BACKSLASH = b"\x1c"
@@ -1556,7 +1592,7 @@ def scenario_ctrl_c_interrupts_simple_web_frontend(shell: PtyShell) -> tuple[boo
         return False, reason
     marker = _new_marker_path("ctrlc-simple-web")
     _unlink_if_exists(marker)
-    shell.send_line("Examples/clike/base/simple_web_server")
+    shell.send_line(SIMPLE_WEB_SERVER)
     if not shell.wait_for_substring("Waiting for connections", timeout=PROGRAM_STARTS):
         return False, "simple_web_server did not start"
     shell._pump(0.20)
@@ -1584,7 +1620,7 @@ def scenario_bg_simple_web_prompt_and_redirect(shell: PtyShell) -> tuple[bool, s
     _unlink_if_exists(log_file)
 
     shell.send_line(
-        f"Examples/clike/base/simple_web_server > {_shell_path(log_file)} 2>&1 &"
+        f"{SIMPLE_WEB_SERVER} > {_shell_path(log_file)} 2>&1 &"
     )
     shell._pump(0.50)
 
@@ -2248,6 +2284,104 @@ def scenario_exit_trap_runs_for_a_signal(shell: PtyShell) -> tuple[bool, str]:
     return True, ""
 
 
+def scenario_ctrl_c_sent_to_a_prompt(shell: PtyShell) -> tuple[bool, str]:
+    """A SIGINT from elsewhere is as the key at a prompt: what was typed goes, $? is 130, and a trap runs at once. An
+    ignored one leaves the line alone, as the key does."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("int_sent")
+    _unlink_if_exists(marker)
+    out = _shell_path(marker)
+    send = f"( sleep {1.2 * PATIENCE}; kill -INT $$ ) & true"
+    trap = f"trap 'echo trap >> {out}' INT"
+
+    def next_prompt(typed: str) -> bool:
+        """What is typed at a prompt that the signal comes to, and whether another prompt follows with no more keys."""
+        shell.send(typed.encode())
+        shell._pump(0.3)
+        before = _prompt_count(shell)
+        end = _deadline(3.0)
+        while time.monotonic() < end and _prompt_count(shell) <= before:
+            shell._read_for(0.05)
+        return _prompt_count(shell) > before
+
+    for name, first, half in (("", ":", "echo half"), ("trap", trap, "echo half"), ("trap", ":", "for i in 1; do\necho")):
+        _type_lines(shell, [first, send])
+        if not next_prompt(half):
+            return False, f"no new prompt after {half!r} with {first!r}"
+        got = marker.read_text().split() if marker.exists() else []
+        if got != name.split():
+            return False, f"with {first!r} the trap had left {got} before the next key, want {name.split()}"
+        _unlink_if_exists(marker)
+        _type_lines(shell, [f"echo $? >> {out}"])
+        shell.wait_for_path(marker)
+        shell._pump(0.2)
+        got = marker.read_text().split()
+        if got != ["130"]:
+            return False, f"$? after it was {got}, want 130 (the half line {half!r} must not run)"
+        _unlink_if_exists(marker)
+    # The key, which the trap is for as well, and one that is ignored.
+    if not shell.key_for_prompt(b"\x03", 3.0) or not marker.exists():
+        return False, "the key did not run the trap for INT"
+    _unlink_if_exists(marker)
+    _type_lines(shell, ["trap '' INT", send])
+    shell.send(f"echo stays >> {out}".encode())
+    shell._pump(1.3)
+    shell.send(b"\x03")
+    shell._pump(0.2)
+    shell.send(b"\n")
+    shell.wait_for_path(marker)
+    got = marker.read_text().split() if marker.exists() else []
+    _unlink_if_exists(marker)
+    return (True, "") if got == ["stays"] else (False, f"with INT ignored the line gave {got}, want ['stays']")
+
+
+def scenario_a_signal_as_the_prompt_appears(shell: PtyShell) -> tuple[bool, str]:
+    """One that comes just before the shell starts to wait for a key is not left until the next key."""
+    if "ios-host" in str(shell.executable):
+        return True, ""  # The process here is the whole app.
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    for i in range(400):
+        before = _prompt_count(shell)
+        # From when the prompt is written to a little after: the shell is on its way to waiting then.
+        end = time.perf_counter() + (i % 10) * 8e-6
+        while time.perf_counter() < end:
+            pass
+        os.kill(shell.proc.pid, signal.SIGINT)
+        end = _deadline(5.0)
+        while _prompt_count(shell) <= before:
+            if time.monotonic() > end:
+                return False, f"signal {i + 1} waits for a key"
+            if shell.selector.select(timeout=0.05):
+                chunk = os.read(shell.master_fd, 8192)
+                shell.raw += chunk
+                shell.output += shell._normalise(chunk)
+    return True, ""
+
+
+def scenario_a_job_has_the_terminal_from_its_start(shell: PtyShell) -> tuple[bool, str]:
+    """stty sets the terminal at once. Before the terminal is its own that would stop it."""
+    ok, reason = _wait_for_prompt(shell)
+    if not ok:
+        return False, reason
+    marker = _new_marker_path("terminal_first")
+    _unlink_if_exists(marker)
+    out = _shell_path(marker)
+    shell.send_line(
+        "n=0; for i in {1..150}; do stty echo && true | stty echo <&2 && ( stty echo ) && n=$((n + 1)); done; "
+        f'echo "$n $(jobs)" >> {out}'
+    )
+    if not shell.wait_for_path(marker, timeout=30.0):
+        return False, "the loop did not end"
+    shell._pump(0.1)
+    got = marker.read_text().strip()
+    _unlink_if_exists(marker)
+    return (True, "") if got == "150" else (False, f"got {got!r}, want 150 rounds and no job")
+
+
 def scenario_a_prompt_outlives_sigterm(shell: PtyShell) -> tuple[bool, str]:
     """`kill 0` at a prompt is for what runs in the shell's group, not for the shell."""
     ok, reason = _wait_for_prompt(shell)
@@ -2892,16 +3026,19 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_ctrl_c_simple_web_frontend",
         name="Ctrl-C interrupts foreground simple_web_server",
         run=scenario_ctrl_c_interrupts_simple_web_frontend,
+        needs=("clike", SIMPLE_WEB_SERVER),
     ),
     Scenario(
         test_id="interactive_bg_simple_web_prompt_and_redirect",
         name="Background simple_web_server keeps prompt and redirects output",
         run=scenario_bg_simple_web_prompt_and_redirect,
+        needs=("clike", SIMPLE_WEB_SERVER),
     ),
     Scenario(
         test_id="interactive_bg_simple_web_prompt_and_redirect_pipe_debug",
         name="Background simple_web_server keeps prompt and redirects output (PSCALI_PIPE_DEBUG=1)",
         run=scenario_bg_simple_web_prompt_and_redirect_pipe_debug,
+        needs=("clike", SIMPLE_WEB_SERVER),
     ),
     Scenario(
         test_id="interactive_ctrl_c_pascal_readkey_frontend",
@@ -2997,6 +3134,27 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_exit_trap_signal",
         name="A signal that ends a shell at its prompt runs its EXIT trap",
         run=scenario_exit_trap_runs_for_a_signal,
+    ),
+    Scenario(
+        test_id="interactive_int_sent",
+        name="A SIGINT sent to a shell at its prompt does what the key does",
+        run=scenario_ctrl_c_sent_to_a_prompt,
+    ),
+    Scenario(
+        test_id="interactive_int_as_prompt_appears",
+        name="A signal that comes as the prompt appears is not left until the next key",
+        run=scenario_a_signal_as_the_prompt_appears,
+    ),
+    Scenario(
+        test_id="interactive_terminal_from_the_start",
+        name="A command that sets the terminal at once is not stopped for it",
+        run=scenario_a_job_has_the_terminal_from_its_start,
+        needs=("stty",),
+    ),
+    Scenario(
+        test_id="interactive_subshells_and_terminal",
+        name="With set -m the command in front has the terminal, whatever runs in subshells",
+        run=scenario_a_script_s_subshells_and_the_terminal,
     ),
     Scenario(
         test_id="interactive_prompt_outlives_term",
@@ -3258,7 +3416,7 @@ def _missing_command(shell: "PtyShell", names: tuple[str, ...]) -> Optional[str]
     if not ok:
         return None
     for name in names:
-        marker = _new_marker_path(f"has-{name}")
+        marker = _new_marker_path(f"has-{name.replace('/', '-')}")
         _unlink_if_exists(marker)
         shell.send_line(f"type {name} >/dev/null 2>&1 && touch {_shell_path(marker)}")
         if not shell.wait_for_path(marker, timeout=2.0):
@@ -3282,6 +3440,10 @@ def report(result: Result) -> None:
 def main() -> int:
     # The default action would skip the finally that ends a scenario's shell and its jobs.
     signal.signal(signal.SIGTERM, _stop_run)
+    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+        # Started with nohup. What the shells ignored from the start, no trap of theirs could change. A handler
+        # is lost when a program starts, so with one here they have the default again.
+        signal.signal(signal.SIGHUP, lambda *_: None)
     args = parse_args()
     scenarios = SCENARIOS
     if args.only:

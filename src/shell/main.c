@@ -93,15 +93,8 @@ extern void pscalRuntimeDebugLog(const char *message) __attribute__((weak));
 
 static _Thread_local struct termios gInteractiveOriginalTermios;
 static _Thread_local volatile sig_atomic_t gInteractiveTermiosValid = 0;
-static _Thread_local struct sigaction gInteractiveOldSigintAction;
-static _Thread_local volatile sig_atomic_t gInteractiveHasOldSigint = 0;
 static _Thread_local struct sigaction gInteractiveOldSigtstpAction;
 static _Thread_local volatile sig_atomic_t gInteractiveHasOldSigtstp = 0;
-/* Raised by the line editor's own SIGINT handler.  On iOS Ctrl-C arrives as a
- * byte the editor reads; everywhere else the terminal turns it into a signal,
- * and the read comes back EINTR with no way to tell SIGINT from any other
- * interruption - this flag is that way. */
-static _Thread_local volatile sig_atomic_t gInteractiveSigintSeen = 0;
 /* A signal that ends the shell came while it waited at the prompt. */
 static _Thread_local bool gPromptSignalEnded = false;
 static _Thread_local bool gInteractiveLineDrawn = false;
@@ -750,33 +743,11 @@ static void interactiveRestoreTerminal(void) {
     }
 }
 
-static void interactiveRestoreSigintHandler(void) {
-    if (gInteractiveHasOldSigint) {
-        (void)sigaction(SIGINT, &gInteractiveOldSigintAction, NULL);
-        gInteractiveHasOldSigint = 0;
-    }
-}
-
 static void interactiveRestoreSigtstpHandler(void) {
     if (gInteractiveHasOldSigtstp) {
         (void)sigaction(SIGTSTP, &gInteractiveOldSigtstpAction, NULL);
         gInteractiveHasOldSigtstp = 0;
     }
-}
-
-static void interactiveSigintHandler(int signo) {
-    if (signo == SIGINT) {
-        gInteractiveSigintSeen = 1;
-    }
-    interactiveRestoreSigintHandler();
-    interactiveRestoreSigtstpHandler();
-    interactiveRestoreTerminal();
-#if defined(PSCAL_TARGET_IOS)
-    if (signo == SIGINT) {
-        return;
-    }
-#endif
-    raise(signo);
 }
 
 /* exsh's release, MAJOR.MINOR.PATCH from VERSION, given by the build. */
@@ -2062,7 +2033,7 @@ static ssize_t interactiveReadKeyByte(unsigned char *out) {
         gInteractivePendingByte = -1;
         return 1;
     }
-    return shellReadFd(STDIN_FILENO, out, 1);
+    return shellRuntimeReadKey(STDIN_FILENO, out);
 }
 
 /* Reads the rest of the character a byte >= 0x80 starts. The shell runs in the C locale, so this
@@ -3599,14 +3570,11 @@ static bool interactiveHandleAltShortcut(unsigned char key,
     return false;
 }
 
-/* `out_interrupted`, when non-NULL, makes Ctrl-C abandon the read instead of
- * clearing the line in place: a continuation read has a half-built command
- * behind it that the interrupt is meant to throw away too. */
+/* `out_interrupted`: Ctrl-C has ended the line, and with it the command begun on the lines before. */
 static char *readInteractiveLine(const char *prompt,
                                  bool *out_eof,
                                  bool *out_editor_failed,
                                  bool *out_interrupted) {
-    bool installed_sigint_handler = false;
     const bool has_real_tty = pscalRuntimeStdinHasRealTTY();
     if (out_eof) {
         *out_eof = false;
@@ -3623,7 +3591,6 @@ static char *readInteractiveLine(const char *prompt,
 
     struct termios original_termios;
     struct termios raw_termios;
-    struct sigaction sigint_action;
     struct sigaction sigtstp_action;
     if (has_real_tty) {
         if (shellTcgetattr(STDIN_FILENO, &original_termios) != 0) {
@@ -3634,8 +3601,7 @@ static char *readInteractiveLine(const char *prompt,
         }
 
         raw_termios = original_termios;
-        /* ISIG off: Ctrl-C arrives as a byte, which drops the line below. As a SIGINT it
-         * left the line as it was on a host terminal. */
+        /* ISIG off: Ctrl-C arrives as a byte. One sent as a signal does the same (below). */
         raw_termios.c_lflag &= ~(ICANON | ECHO | ISIG);
         raw_termios.c_cc[VMIN] = 1;
         raw_termios.c_cc[VTIME] = 0;
@@ -3650,26 +3616,11 @@ static char *readInteractiveLine(const char *prompt,
         }
         gInteractiveTermiosValid = 1;
 
-        memset(&sigint_action, 0, sizeof(sigint_action));
-        sigemptyset(&sigint_action.sa_mask);
-        sigint_action.sa_handler = interactiveSigintHandler;
-        if (sigaction(SIGINT, &sigint_action, &gInteractiveOldSigintAction) != 0) {
-            interactiveRestoreTerminal();
-            if (out_editor_failed) {
-                *out_editor_failed = true;
-            }
-            return NULL;
-        }
-        gInteractiveHasOldSigint = 1;
-        installed_sigint_handler = true;
-
         memset(&sigtstp_action, 0, sizeof(sigtstp_action));
         sigemptyset(&sigtstp_action.sa_mask);
 #if !defined(PSCAL_TARGET_IOS)
         sigtstp_action.sa_handler = SIG_IGN;
         if (sigaction(SIGTSTP, &sigtstp_action, &gInteractiveOldSigtstpAction) != 0) {
-            interactiveRestoreSigintHandler();
-            installed_sigint_handler = false;
             interactiveRestoreTerminal();
             if (out_editor_failed) {
                 *out_editor_failed = true;
@@ -3681,7 +3632,6 @@ static char *readInteractiveLine(const char *prompt,
     } else {
         memset(&original_termios, 0, sizeof(original_termios));
         memset(&raw_termios, 0, sizeof(raw_termios));
-        memset(&sigint_action, 0, sizeof(sigint_action));
         memset(&sigtstp_action, 0, sizeof(sigtstp_action));
         gInteractiveTermiosValid = 0;
     }
@@ -3689,9 +3639,6 @@ static char *readInteractiveLine(const char *prompt,
     size_t capacity = 128;
     char *buffer = (char *)malloc(capacity);
     if (!buffer) {
-        if (installed_sigint_handler) {
-            interactiveRestoreSigintHandler();
-        }
         interactiveRestoreSigtstpHandler();
         interactiveRestoreTerminal();
         if (out_editor_failed) {
@@ -3726,18 +3673,16 @@ static char *readInteractiveLine(const char *prompt,
     bool eof_requested = false;
     bool interrupted = false;
 
-    gInteractiveSigintSeen = 0;
     shellSetPromptReadActive(true);
     while (!done) {
         unsigned char ch = 0;
         ssize_t read_count = interactiveReadKeyByte(&ch);
+        if (read_count < 0 && errno == EINTR && shellRuntimeInterruptPending()) {
+            ch = 3; /* It was sent, not typed. */
+            read_count = 1;
+        }
         if (read_count < 0) {
             if (errno == EINTR) {
-                if (out_interrupted && gInteractiveSigintSeen) {
-                    gInteractiveSigintSeen = 0;
-                    interrupted = true;
-                    break;
-                }
 #if defined(PSCAL_TARGET_IOS)
                 /* The read woke for a signal that ends this shell, as halt sends from a job:
                  * it ends now, not when the next line is typed. */
@@ -3810,6 +3755,9 @@ static char *readInteractiveLine(const char *prompt,
             continue;
         }
 
+        if (ch == 3 && shellRuntimeInterruptIgnored()) {
+            continue;
+        }
         if (ch == 3) { /* Ctrl-C */
             alt_dot_active = false;
             alt_dot_offset = 0;
@@ -3821,25 +3769,9 @@ static char *readInteractiveLine(const char *prompt,
                                      &displayed_prompt_lines);
             shellWriteStdoutStr("^C\n");
             gInteractiveLineDrawn = false;
-            shellRuntimeSetPromptStatus(128 + SIGINT);
-            /* The key ends here. Left raised, it would stop the next command. */
-            shellRuntimeForgetInterrupt();
-            if (out_interrupted) {
-                interrupted = true;
-                break;
-            }
-            length = 0;
-            cursor = 0;
-            buffer[0] = '\0';
-            history_index = 0;
-            interactiveUpdateScratch(&scratch, buffer, length);
-            redrawInteractiveLine(prompt,
-                                  buffer,
-                                  length,
-                                  cursor,
-                                  &displayed_length,
-                                  &displayed_prompt_lines);
-            continue;
+            shellRuntimeNoteInterrupt(); /* for a trap; without one it ends here */
+            interrupted = true;
+            break;
         }
 
         if (ch == 26) { /* Ctrl-Z */
@@ -3877,8 +3809,6 @@ static char *readInteractiveLine(const char *prompt,
             }
             alt_dot_active = false;
             alt_dot_offset = 0;
-            interactiveRestoreSigintHandler();
-            installed_sigint_handler = false;
             interactiveRestoreSigtstpHandler();
             interactiveRestoreTerminal();
             raise(SIGTSTP);
@@ -3890,19 +3820,7 @@ static char *readInteractiveLine(const char *prompt,
                 break;
             }
             gInteractiveTermiosValid = 1;
-            if (sigaction(SIGINT, &sigint_action, &gInteractiveOldSigintAction) != 0) {
-                interactiveRestoreTerminal();
-                if (out_editor_failed) {
-                    *out_editor_failed = true;
-                }
-                done = true;
-                break;
-            }
-            gInteractiveHasOldSigint = 1;
-            installed_sigint_handler = true;
             if (sigaction(SIGTSTP, &sigtstp_action, &gInteractiveOldSigtstpAction) != 0) {
-                interactiveRestoreSigintHandler();
-                installed_sigint_handler = false;
                 interactiveRestoreTerminal();
                 if (out_editor_failed) {
                     *out_editor_failed = true;
@@ -4504,9 +4422,6 @@ static char *readInteractiveLine(const char *prompt,
         fprintf(stderr, "[prompt-read] loop-exit done=%d eof=%d len=%zu\n", (int)done, (int)eof_requested, length);
     }
 
-    if (installed_sigint_handler) {
-        interactiveRestoreSigintHandler();
-    }
     interactiveRestoreSigtstpHandler();
     if (getenv("PSCALI_PROMPT_DEBUG")) {
         fprintf(stderr, "[prompt-read] restoring-termios\n");
@@ -4668,6 +4583,12 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         shellRuntimeForgetInterrupt();
         shellRuntimeEnsureStandardFds();
         shellRuntimeRestoreForeground();
+        /* What came while no line ran: Ctrl-C at the prompt, where there is a trap for it. */
+        shellRuntimeProcessPendingSignals();
+        if (shellRuntimeConsumeExitRequested()) {
+            last_status = shellRuntimeLastStatus();
+            break;
+        }
         if (pscalRuntimeStdinIsInteractive()) {
             shellRuntimeJobsBeforePrompt();
         }
@@ -4677,7 +4598,14 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         bool interactive_eof = false;
         bool editor_failed = false;
         if (tty) {
-            line = readInteractiveLine(prompt, &interactive_eof, &editor_failed, NULL);
+            bool interrupted = false;
+            line = readInteractiveLine(prompt, &interactive_eof, &editor_failed, &interrupted);
+            if (interrupted) {
+                last_status = 128 + SIGINT;
+                shellRuntimeSetPromptStatus(last_status);
+                free(prompt_storage);
+                continue;
+            }
             if (!line && editor_failed) {
 #if defined(PSCAL_TARGET_IOS)
                 if (pscalRuntimeStdinIsInteractive() && !pscalRuntimeStdinHasRealTTY()) {

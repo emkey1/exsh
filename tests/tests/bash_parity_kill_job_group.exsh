@@ -1,0 +1,27 @@
+# kill -N where N is a process of a job and not its group's number: any of a pipeline's, and one of a subshell that
+# has no job control of its own, whose jobs are in its group.
+exec 2> /dev/null # what is said of the jobs' ends is not the point here
+set -m
+sleep 9 | sleep 9 & l=$!
+kill -0 -$l; echo "last stage, probe $?"
+kill -TERM -$l; echo "last stage, TERM $?"
+wait $l; echo "ended $?"
+sleep 9 | sleep 9 | sleep 9 & l=$!; f=$(jobs -p %%)
+kill -TERM -- -$f; echo "first stage, TERM $?"
+wait $l; echo "ended $?"
+{ sleep 9; echo no; } & l=$!
+kill -TERM -$l; echo "group command $?"
+wait $l; echo "ended $?"
+sleep 0.1 & l=$!; wait $l
+kill -0 -$l; echo "gone $?"
+( sleep 9 & kill -0 -$!; echo "in a subshell, probe $?"; kill -TERM -$!; echo "not reached" ); echo "it ended $?"
+( sleep 9 | sleep 9 & kill -TERM -$!; echo "not reached" ); echo "it ended $?"
+( trap 'echo trapped' TERM; sleep 9 & l=$!; kill -TERM -$l; wait $l; echo "went on $?" ); echo "it ended $?"
+( set -m; sleep 9 & l=$!; kill -TERM -$l; echo "own job control $?"; wait $l; echo "ended $?" ); echo "subshell $?"
+set +m
+sleep 9 | sleep 9 & l=$!
+kill -0 -$l; echo "no job control, last $?"
+kill -0 -$(jobs -p); echo "no job control, first $?"
+kill $l $(jobs -p); wait $l; echo "ended $?"
+( sleep 9 & l=$!; kill -0 -$l; echo "no job control, subshell $?"; kill $l; wait $l; echo "ended $?" )
+echo end

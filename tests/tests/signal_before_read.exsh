@@ -1,0 +1,24 @@
+# A signal that comes just as a shell starts to wait in `read` ends it at once, not when there is something to read.
+# (bash can leave it until then.) The more turns of the loop, the later the shell is on its way into `read`.
+d="${TMPDIR:-/tmp}/exsh_signal_before_read.$$"
+mkdir -p "$d" && cd "$d" || exit 1
+mkfifo empty ready
+exec 3<> empty 4<> ready
+ended=0
+for i in {1..400}; do
+    start=$SECONDS
+    ( trap 'echo bye > gone' EXIT; echo x >&4; for ((n = i % 40; n > 0; n--)); do :; done; read -t 9 a <&3 ) &
+    read x <&4
+    kill -HUP $!
+    wait $!
+    status=$?
+    if [ $status = 129 ] && [ -f gone ] && [ $((SECONDS - start)) -lt 6 ]; then
+        ended=$((ended + 1))
+    else
+        echo "round $i: status $status after $((SECONDS - start)) s"
+        break
+    fi
+    rm gone
+done 2> /dev/null
+echo "$ended ended at once"
+cd / && rm -rf "$d"

@@ -60,7 +60,16 @@ only. One entry per release that changes exsh.
   signal comes while it does.
 - A script that writes to a pipe nobody reads any more ends, as in `while :; do echo y; done | head -1`.
   On a Mac and on Linux it went on for ever, and the programs it started had `PIPE` ignored.
-- A signal that comes while `exec` starts a program reaches that program. It could be lost.
+- A signal that comes while `exec` starts a program reaches that program. It could be lost. One that
+  comes just as `read` or the prompt starts to wait ends that wait. It could be left until the next key.
+- Ctrl-C sent to a shell at its prompt, as by `kill -INT`, drops the line as the key does. The terminal
+  was left waiting for whole lines while the shell went on editing one. A trap for `INT` runs at the
+  prompt, and after `trap '' INT` the key does nothing there.
+- A program that sets up the terminal as it starts, as `stty`, `less`, `vi` and `watch` do, is no longer
+  stopped for it now and then.
+- In a script with `set -m`, what a subshell or a function in a pipeline runs leaves the terminal to
+  the command in front, and can read it when it is in front. It could be stopped for good. A subshell
+  has no job control of its own until it says `set -m`, and `kill -- -$!` reaches a whole pipeline.
 - `ERR`, `DEBUG` and `RETURN` traps run for what the text of another trap does, and a trap that a
   subshell sets there runs too. A `DEBUG` trap rests while a sourced file runs, unless `set -T` hands
   it on.

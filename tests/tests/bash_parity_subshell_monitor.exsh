@@ -1,0 +1,20 @@
+# Job control in a script's subshells: they show `m`, and have it only once they ask for it themselves. Their
+# commands stay in the subshell's group until then, so that one in the background leaves the terminal alone.
+ps -o pgid= -p $$ > /dev/null 2>&1 || exit 77 # the apps' has no -o
+m() { case $- in *m*) echo "$1: m" ;; *) echo "$1: no m" ;; esac; }
+group() { ps -o pgid= -p $1 | tr -d ' '; }
+job() { sleep 0.5 & if [ "$(group $!)" = $! ]; then echo "  a group of its own"; else echo "  the shell's group"; fi; wait; }
+m script; job
+set -m
+m "set -m"; job
+( m subshell; job )
+{ m stage; job; } | cat
+( m job; job ) & wait
+( ( m "in two" ; job ) )
+f() { m function; job; }; f; f | cat
+( set -m; m asked; job; ( m "below that"; job ) )
+( set +m; m off; job; set -m; m "on again"; job )
+eval 'm eval; job'
+set +m
+( m "after set +m"; job; set -m; m asked; job )
+m "set +m"; job

@@ -15,8 +15,10 @@ mkfifo p; echo "made $?"
 # Data goes through it, either end first.
 ( echo through > p ) & cat p; wait; echo "waited $?"
 cat p & echo other way > p; wait; echo "waited $?"
-( echo in a subshell > p ) & read line < p; echo "$line"; wait
-( { echo one; echo two; } > p ) & while read line; do echo "[$line]"; done < p; wait
+# Where the shell itself opens it the writer lives on a little: on a Mac its end breaks into bash's open, which then
+# waits for another.
+( echo in a subshell > p; sleep 0.2 ) & read line < p; echo "$line"; wait
+( { echo one; echo two; } > p; sleep 0.2 ) & while read line; do echo "[$line]"; done < p; wait
 ( echo to a stage > p ) & cat p | tr a-z A-Z; wait
 x=$( ( echo from a substitution > p ) & cat p); echo "$x"
 

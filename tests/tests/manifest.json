@@ -2573,6 +2573,22 @@
             "expected_stdout": "redir-build lines: 2\n1\n0\n"
         },
         {
+            "id": "bash_parity_kill_job_group",
+            "name": "kill -N with a process of a job",
+            "category": "parity",
+            "description": "With set -m, N can be any stage's number and means the job's group; in a subshell without job control it is the subshell's own. Only the first stage's was known, so kill -- -$! left a pipeline running.",
+            "script": "Tests/exsh/tests/bash_parity_kill_job_group.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_subshell_monitor",
+            "name": "set -m and subshells",
+            "category": "parity",
+            "description": "A subshell keeps the m in $- and has no job control before its own set -m. Kept, it stopped the commands of a background subshell for the terminal.",
+            "script": "Tests/exsh/tests/bash_parity_subshell_monitor.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_own_group",
             "name": "With no job control a command stays in the shell's group",
             "category": "parity",
@@ -2629,6 +2645,15 @@
             "script": "Tests/exsh/tests/timeout_nested_shell.exsh",
             "expect": "runtime_ok",
             "expected_stdout": "a 0\nb 0\nc 124\nend"
+        },
+        {
+            "id": "signal_before_read",
+            "name": "A signal that comes as read starts to wait",
+            "category": "jobs",
+            "description": "HUP to a subshell at 400 moments around the start of its read. One that came between the look for signals and the read itself waited with it.",
+            "script": "Tests/exsh/tests/signal_before_read.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "400 ended at once"
         },
         {
             "id": "bash_parity_procsub_forms",

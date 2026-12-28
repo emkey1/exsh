@@ -25,15 +25,15 @@ export A; export -p | grep ' A='; declare -p A
 declare +x A; export -p | grep -c ' A='; declare -p A
 declare -x A=2; export -p | grep ' A='; declare -p A
 unset A; export -p | grep -c ' A='; declare -p A 2>/dev/null; echo "$?"
-export B; export -p | grep ' B'; env | grep -c '^B'
+export B; export -p | grep -E ' B(=|$)'; env | grep -c '^B='
 B=1; export -p | grep ' B='; env | grep '^B='
 export -n B; export -p | grep -c ' B='; env | grep -c '^B='; echo "[$B]"
 unset B
-export -n C; env | grep -c '^C'; echo "[$C]"; C=1; env | grep -c '^C='; unset C
+export -n C; env | grep -c '^C='; echo "[$C]"; C=1; env | grep -c '^C='; unset C
 export -n D; export D; D=1; env | grep '^D='; unset D
 export -n E=1; env | grep -c '^E='; echo "[$E]"; unset E
 F=1; export -n F; env | grep -c '^F='; export F; env | grep '^F='; unset F
-export G=1 H I; H=2; env | grep -E '^[GHI]' | sort; unset G H I
+export G=1 H I; H=2; env | grep -E '^[GHI]=' | sort; unset G H I
 readonly J=1; export J; env | grep '^J='
 export K=1; readonly K; env | grep '^K='; (K=2) 2>/dev/null; env | grep '^K='
 
