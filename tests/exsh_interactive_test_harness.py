@@ -37,6 +37,10 @@ def _find_repo_root() -> Path:
 REPO_ROOT = _find_repo_root()
 DEFAULT_EXE = REPO_ROOT / "build" / "ios-host" / "bin" / "exsh"
 DEFAULT_TIMEOUT = 2.0
+# Seconds a program has until it shows something. Run with --native it is compiled first.
+PROGRAM_STARTS = 60.0
+# How many times longer every pause and limit is: for a machine that is slow or busy.
+PATIENCE = float(os.environ.get("EXSH_TERMINAL_PATIENCE") or 1)
 MARKER_DIR = REPO_ROOT / ".tmp_tests" / "exsh_interactive"
 
 ANSI_CSI_RE = re.compile(r"\x1B\[[0-9;?]*[ -/]*[@-~]")
@@ -171,9 +175,12 @@ class PtyShell:
         return text
 
     def _pump(self, duration: float) -> None:
+        self._read_for(duration * PATIENCE)
+
+    def _read_for(self, seconds: float) -> None:
         if self.selector is None or self.master_fd is None:
             return
-        end = time.monotonic() + duration
+        end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
             events = self.selector.select(timeout=min(0.05, left))
             for key, _ in events:
@@ -188,12 +195,24 @@ class PtyShell:
     def wait_for_substring(self, needle: str, timeout: Optional[float] = None) -> bool:
         if timeout is None:
             timeout = self.timeout
-        end = time.monotonic() + timeout
+        end = _deadline(timeout)
         while time.monotonic() < end:
-            self._pump(0.05)
+            self._read_for(0.05)
             if needle in self.output:
                 return True
         return needle in self.output
+
+    def key_for_prompt(self, key: bytes, limit: float) -> bool:
+        """Press a key that ends or stops the program in front, and wait for the shell's next prompt: what is typed
+        before that can still go to the program."""
+        before = _prompt_count(self)
+        self.send(key)
+        end = _deadline(limit)
+        while _prompt_count(self) <= before:
+            if time.monotonic() >= end:
+                return False
+            self._read_for(0.05)
+        return True
 
     def send(self, data: bytes) -> None:
         if self.master_fd is None:
@@ -211,15 +230,19 @@ class PtyShell:
     def wait_for_path(self, path: Path, timeout: Optional[float] = None) -> bool:
         if timeout is None:
             timeout = self.timeout
-        end = time.monotonic() + timeout
+        end = _deadline(timeout)
         while time.monotonic() < end:
-            self._pump(0.05)
+            self._read_for(0.05)
             if path.exists():
                 return True
         return path.exists()
 
     def tail(self, max_chars: int = 1800) -> str:
         return self.output[-max_chars:]
+
+
+def _deadline(limit: float) -> float:
+    return time.monotonic() + limit * PATIENCE
 
 
 def _new_marker_path(test_id: str) -> Path:
@@ -409,10 +432,10 @@ def _fresh_prompt(shell: PtyShell, cols: int, shown_prompt: str, rows: int = WRA
     start = len(shell.raw)
     shell.send(b"\x05\x15\n")
     last_row = shown_prompt.split("\r\n")[-1]
-    end = time.monotonic() + max(shell.timeout, 10.0)
+    end = _deadline(max(shell.timeout, 10.0))
     mark = start
     while time.monotonic() < end:
-        shell._pump(0.01)
+        shell._read_for(0.01)
         newline = shell.raw.find(b"\n", start)
         mark = max(start, shell.raw.rfind(b"\r\x1b[J"))
         if 0 <= newline < mark and shell._normalise(bytes(shell.raw[mark:])).endswith(last_row):
@@ -424,7 +447,7 @@ def _type_text(shell: PtyShell, text: str) -> None:
     data = text.encode("utf-8")
     for start in range(0, len(data), 256):
         shell.send(data[start:start + 256])
-        shell._pump(0.01)
+        shell._read_for(0.01)
 
 
 def _screen_shows(
@@ -436,10 +459,10 @@ def _screen_shows(
     rows: int = WRAP_SCREEN_ROWS,
 ) -> Optional[str]:
     """Waits for the terminal to show this. Returns what it shows instead if it never does."""
-    end = time.monotonic() + max(shell.timeout, 10.0)
+    end = _deadline(max(shell.timeout, 10.0))
     seen = -1
     while True:
-        shell._pump(0.03)
+        shell._read_for(0.03)
         if len(shell.raw) != seen:
             seen = len(shell.raw)
             screen = TerminalScreen(cols, rows)
@@ -501,7 +524,7 @@ def scenario_wrapped_line_typed_a_key_at_a_time(shell: PtyShell) -> tuple[bool, 
     mark = _fresh_prompt(shell, cols, "p> ")
     for ch in text:
         shell.send(ch.encode("utf-8"))
-        shell._pump(0.002)
+        shell._read_for(0.002)
     want_lines, want_cursor = _wants_line(cols, "p> ", text)
     problem = _screen_shows(shell, mark, cols, want_lines, want_cursor)
     return (False, problem) if problem else (True, "")
@@ -810,7 +833,7 @@ def scenario_utf8_typed_runs(shell: PtyShell) -> tuple[bool, str]:
         else:
             for byte in line:
                 shell.send(bytes([byte]))
-                shell._pump(0.001)
+                shell._read_for(0.001)
         if not shell.wait_for_path(marker, timeout=max(shell.timeout, 10.0)):
             return False, f"{'pasted' if paste else 'typed'} line wrote nothing"
         shell._pump(0.2)
@@ -947,10 +970,9 @@ def scenario_ctrl_c_interrupts_sleep(shell: PtyShell) -> tuple[bool, str]:
     _unlink_if_exists(marker)
     shell.send_line("sleep 10")
     shell._pump(0.25)
-    shell.send(b"\x03")
-    shell._pump(0.20)
+    prompt = shell.key_for_prompt(b"\x03", 1.5)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=1.5):
+    if not prompt or not shell.wait_for_path(marker, timeout=1.5):
         return False, "Ctrl-C did not return control to shell during sleep"
     _unlink_if_exists(marker)
     return True, "sleep interrupted by Ctrl-C"
@@ -971,10 +993,9 @@ def _ctrl_c_ends_scripts(shell: PtyShell, cases) -> tuple[bool, str]:
         script.write_text(f'{first} sleep 30; echo "no $?" > {_shell_path(went_on)}\n')
         shell.send_line(f"sh {_shell_path(script)}")
         shell._pump(wait)
-        shell.send(b"\x03")
-        shell._pump(0.5)
+        prompt = shell.key_for_prompt(b"\x03", 3.0)
         shell.send_line(f"touch {_shell_path(back)}")
-        if not shell.wait_for_path(back, timeout=3.0):
+        if not prompt or not shell.wait_for_path(back, timeout=3.0):
             _unlink_if_exists(script)
             return False, f"no prompt after Ctrl-C with `{first}`"
         shell._pump(0.5)
@@ -1048,18 +1069,18 @@ def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]
                 term.send_line('cd "$HOME"')
             begin = len(term.output)
             term.send_line(f'echo go""_ahead; {line}')
-            end = time.monotonic() + limit
+            end = _deadline(limit)
             while "go_ahead" not in term.output[begin:] and time.monotonic() < end:
-                term._pump(0.02)
+                term._read_for(0.02)
             term._pump(0.3)
             for key in keys:
                 if isinstance(key, bytes):
                     term.send(key)
                     term._pump(0.15)
                 elif isinstance(key, tuple):
-                    end = time.monotonic() + limit
+                    end = _deadline(limit)
                     while f"out_{key[0]}" not in term.output[begin:] and time.monotonic() < end:
-                        term._pump(0.02)
+                        term._read_for(0.02)
                     term._pump(0.3)
                 elif isinstance(key, str):
                     term.send_line(key)
@@ -1067,9 +1088,9 @@ def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]
                 else:
                     term._pump(key)
             term.send_line('s=$?; trap - INT; echo "st"_$s')
-            end = time.monotonic() + limit
+            end = _deadline(limit)
             while not re.search(r"st_\d+\n", term.output[begin:]) and time.monotonic() < end:
-                term._pump(0.05)
+                term._read_for(0.05)
             text = term.output[begin:]
             status = re.search(r"st_(\d+)", text)
             words = re.findall(r"out_(\w*)", text)
@@ -1241,9 +1262,9 @@ def scenario_ctrl_c_stops_changes(shell: PtyShell) -> tuple[bool, str]:
                 return sum(len(files) for _, _, files in os.walk(folder / "t"))
 
             shell.send_line(f"cd {_shell_path(folder)} && {command}")
-            end = time.monotonic() + 5
+            end = _deadline(5)
             while left() == want_left and time.monotonic() < end:
-                shell._pump(0.002)
+                shell._read_for(0.002)
             shell.send(CTRL_C)
             shell._pump(0.3)
             before = len(shell.output)
@@ -1299,10 +1320,9 @@ def scenario_ctrl_z_stops_sleep(shell: PtyShell) -> tuple[bool, str]:
     _unlink_if_exists(marker)
     shell.send_line("sleep 10")
     shell._pump(0.25)
-    shell.send(b"\x1a")
-    shell._pump(0.25)
+    prompt = shell.key_for_prompt(b"\x1a", 5.0)
     shell.send_line(f"jobs | grep Stopped | grep 'sleep 10' && touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=1.5):
+    if not prompt or not shell.wait_for_path(marker, timeout=1.5):
         return False, "Ctrl-Z did not return control to shell for jobs query"
     _unlink_if_exists(marker)
     return True, "sleep stopped and visible in jobs output"
@@ -1333,12 +1353,9 @@ def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tu
     _unlink_if_exists(marker_fg)
     _unlink_if_exists(pid_before_path)
     _unlink_if_exists(pid_after_path)
-    prompt_before = _prompt_count(shell)
     shell.send_line("watch -n 1 date")
     shell._pump(0.90)
-    shell.send(b"\x1a")
-    shell._pump(1.30)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return shell prompt after suspending foreground vproc"
     shell.send_line(
         "jobs | grep Stopped | grep 'watch -n' | grep date >/dev/null"
@@ -1373,13 +1390,12 @@ def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tu
 
     shell.send_line("fg %1")
     shell._pump(0.90)
-    shell.send(b"\x1a")
-    shell._pump(1.10)
+    prompt = shell.key_for_prompt(b"\x1a", 5.0)
     shell.send_line(
         "jobs | grep Stopped | grep 'watch -n' | grep date >/dev/null"
         f" && touch {_shell_path(marker_fg)}"
     )
-    if not shell.wait_for_path(marker_fg, timeout=3.0):
+    if not prompt or not shell.wait_for_path(marker_fg, timeout=3.0):
         return False, "watch was not stopped again after fg -> Ctrl-Z"
 
     shell.send_line(
@@ -1414,12 +1430,11 @@ def scenario_ctrl_z_stops_clike_frontend_and_restores_prompt(shell: PtyShell) ->
         return False, reason
     marker_stop = _new_marker_path("ctrlz-clike-stop")
     _unlink_if_exists(marker_stop)
-    prompt_before = _prompt_count(shell)
     shell.send_line("PSCALI_WORDS_PATH=etc/words clike Examples/clike/base/hangman5")
-    shell._pump(1.00)
-    shell.send(b"\x1a")
-    shell._pump(1.20)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.wait_for_substring("+---+", timeout=PROGRAM_STARTS):
+        return False, "hangman5 did not start"
+    shell._pump(0.30)
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return shell prompt after suspending clike frontend"
     check_cmd = (
         "jobs -l | grep Stopped | grep 'hangman5' >/dev/null"
@@ -1445,12 +1460,11 @@ def scenario_ctrl_z_fg_resumes_clike_frontend(shell: PtyShell) -> tuple[bool, st
     _unlink_if_exists(pid_before_path)
     _unlink_if_exists(pid_after_path)
 
-    prompt_before = _prompt_count(shell)
     shell.send_line("PSCALI_WORDS_PATH=etc/words clike Examples/clike/base/hangman5")
-    shell._pump(1.00)
-    shell.send(b"\x1a")
-    shell._pump(1.20)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.wait_for_substring("+---+", timeout=PROGRAM_STARTS):
+        return False, "hangman5 did not start"
+    shell._pump(0.30)
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return prompt for clike before fg"
 
     shell.send_line(
@@ -1476,14 +1490,13 @@ def scenario_ctrl_z_fg_resumes_clike_frontend(shell: PtyShell) -> tuple[bool, st
         return False, "fg reported clike frontend as non-resumable"
     shell.send(b"a")
     shell._pump(0.30)
-    shell.send(b"\x1a")
-    shell._pump(1.20)
+    prompt = shell.key_for_prompt(b"\x1a", 5.0)
 
     shell.send_line(
         "jobs | grep Stopped | grep 'hangman5' >/dev/null"
         f" && touch {_shell_path(marker_stop_second)}"
     )
-    if not shell.wait_for_path(marker_stop_second, timeout=3.0):
+    if not prompt or not shell.wait_for_path(marker_stop_second, timeout=3.0):
         return False, "clike frontend was not stopped after fg -> Ctrl-Z"
 
     shell.send_line(f"jobs -l > {_shell_path(pid_after_path)}")
@@ -1513,10 +1526,9 @@ def scenario_ctrl_c_interrupts_watch(shell: PtyShell) -> tuple[bool, str]:
     _unlink_if_exists(marker)
     shell.send_line("watch -n 1 date")
     shell._pump(0.90)
-    shell.send(b"\x03")
-    shell._pump(0.25)
+    prompt = shell.key_for_prompt(b"\x03", 1.8)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=1.8):
+    if not prompt or not shell.wait_for_path(marker, timeout=1.8):
         return False, "Ctrl-C did not return control to shell during watch"
     _unlink_if_exists(marker)
     return True, "watch interrupted by Ctrl-C"
@@ -1530,10 +1542,9 @@ def scenario_ctrl_c_interrupts_watch_top(shell: PtyShell) -> tuple[bool, str]:
     _unlink_if_exists(marker)
     shell.send_line("watch -n 3 top")
     shell._pump(1.00)
-    shell.send(b"\x03")
-    shell._pump(0.35)
+    prompt = shell.key_for_prompt(b"\x03", 2.2)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=2.2):
+    if not prompt or not shell.wait_for_path(marker, timeout=2.2):
         return False, "Ctrl-C did not return control to shell during watch -n 3 top"
     _unlink_if_exists(marker)
     return True, "watch -n 3 top interrupted by Ctrl-C"
@@ -1546,12 +1557,12 @@ def scenario_ctrl_c_interrupts_simple_web_frontend(shell: PtyShell) -> tuple[boo
     marker = _new_marker_path("ctrlc-simple-web")
     _unlink_if_exists(marker)
     shell.send_line("Examples/clike/base/simple_web_server")
-    shell.wait_for_substring("Waiting for connections", timeout=2.5)
+    if not shell.wait_for_substring("Waiting for connections", timeout=PROGRAM_STARTS):
+        return False, "simple_web_server did not start"
     shell._pump(0.20)
-    shell.send(b"\x03")
-    shell._pump(0.35)
+    prompt = shell.key_for_prompt(b"\x03", 2.5)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=2.5):
+    if not prompt or not shell.wait_for_path(marker, timeout=2.5):
         return False, "Ctrl-C did not return control to shell during simple_web_server"
     shell.send_line("kill %1 >/dev/null 2>&1 || true")
     shell._pump(0.20)
@@ -1581,10 +1592,10 @@ def scenario_bg_simple_web_prompt_and_redirect(shell: PtyShell) -> tuple[bool, s
     if not shell.wait_for_path(marker_prompt, timeout=1.5):
         return False, "Prompt did not return after background simple_web_server launch"
 
-    deadline = time.monotonic() + 2.5
+    deadline = _deadline(PROGRAM_STARTS)
     saw_output = False
     while time.monotonic() < deadline:
-        shell._pump(0.05)
+        shell._read_for(0.05)
         if log_file.exists() and log_file.stat().st_size > 0:
             saw_output = True
             break
@@ -1624,11 +1635,12 @@ def scenario_ctrl_c_interrupts_pascal_readkey_frontend(shell: PtyShell) -> tuple
     marker = _new_marker_path("ctrlc-pascal-readkey")
     _unlink_if_exists(marker)
     shell.send_line("Examples/pascal/base/DiceGame")
-    shell._pump(1.00)
-    shell.send(b"\x03")
-    shell._pump(0.40)
+    if not shell.wait_for_substring("Enter dice number", timeout=PROGRAM_STARTS):
+        return False, "DiceGame did not start"
+    shell._pump(0.20)
+    prompt = shell.key_for_prompt(b"\x03", 2.5)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=2.5):
+    if not prompt or not shell.wait_for_path(marker, timeout=2.5):
         return False, "Ctrl-C did not return control to shell for DiceGame"
     if "VM execution Failed" in shell.tail():
         return False, "DiceGame Ctrl-C triggered VM runtime failure"
@@ -1675,12 +1687,11 @@ def scenario_ctrl_z_stops_shebang_frontend_and_restores_prompt(shell: PtyShell) 
         return False, reason
     marker_stop = _new_marker_path("ctrlz-shebang-stop")
     _unlink_if_exists(marker_stop)
-    prompt_before = _prompt_count(shell)
     shell.send_line("Examples/pascal/base/hangman5")
-    shell._pump(1.00)
-    shell.send(b"\x1a")
-    shell._pump(1.20)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.wait_for_substring("+---+", timeout=PROGRAM_STARTS):
+        return False, "hangman5 did not start"
+    shell._pump(0.30)
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return shell prompt after suspending shebang frontend"
     check_cmd = (
         "jobs | grep Stopped | grep 'Examples/pascal/base/hangman5' >/dev/null"
@@ -1704,12 +1715,11 @@ def scenario_ctrl_z_fg_resumes_shebang_frontend(shell: PtyShell) -> tuple[bool, 
     _unlink_if_exists(marker_stop_first)
     _unlink_if_exists(pid_before_path)
 
-    prompt_before = _prompt_count(shell)
     shell.send_line("Examples/pascal/base/hangman5")
-    shell._pump(1.00)
-    shell.send(b"\x1a")
-    shell._pump(1.20)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.wait_for_substring("+---+", timeout=PROGRAM_STARTS):
+        return False, "hangman5 did not start"
+    shell._pump(0.30)
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return prompt for shebang frontend before fg"
 
     shell.send_line(
@@ -1733,8 +1743,8 @@ def scenario_ctrl_z_fg_resumes_shebang_frontend(shell: PtyShell) -> tuple[bool, 
     shell._pump(1.00)
     if "cannot resume" in shell.tail():
         return False, "fg reported shebang frontend as non-resumable"
-    shell.send(b"\x03")
-    shell._pump(0.60)
+    if not shell.key_for_prompt(b"\x03", 5.0):
+        return False, "Ctrl-C did not end the shebang frontend after fg"
     shell.send_line("kill %1 >/dev/null 2>&1 || true")
     shell._pump(0.20)
 
@@ -1749,12 +1759,9 @@ def scenario_ctrl_z_stops_watch_top_and_restores_prompt(shell: PtyShell) -> tupl
         return False, reason
     marker_stop = _new_marker_path("ctrlz-watch-top-stop")
     _unlink_if_exists(marker_stop)
-    prompt_before = _prompt_count(shell)
     shell.send_line("watch -n 3 top")
     shell._pump(1.00)
-    shell.send(b"\x1a")
-    shell._pump(1.30)
-    if _prompt_count(shell) <= prompt_before:
+    if not shell.key_for_prompt(b"\x1a", 5.0):
         return False, "Ctrl-Z did not return shell prompt for watch -n 3 top"
     shell.send_line(
         "jobs | grep Stopped | grep 'watch -n 3 top' >/dev/null"
@@ -1995,10 +2002,9 @@ def scenario_set_e_survives_ctrl_c_at_the_prompt(shell: PtyShell) -> tuple[bool,
     _type_lines(shell, ["set -e"])
     shell.send(b"half")
     shell._pump(0.2)
-    shell.send(b"\x03")
-    shell._pump(0.3)
+    prompt = shell.key_for_prompt(b"\x03", 3.0)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker):
+    if not prompt or not shell.wait_for_path(marker):
         return False, "Ctrl-C at the prompt ended the shell, or kept the line, under set -e"
     _unlink_if_exists(marker)
     return True, ""
@@ -2324,10 +2330,9 @@ def scenario_ctrl_c_at_prompt_keeps_shell_alive(shell: PtyShell) -> tuple[bool, 
         return False, reason
     marker = _new_marker_path("ctrlc-prompt")
     _unlink_if_exists(marker)
-    shell.send(b"\x03")
-    shell._pump(0.15)
+    prompt = shell.key_for_prompt(b"\x03", 1.0)
     shell.send_line(f"touch {_shell_path(marker)}")
-    if not shell.wait_for_path(marker, timeout=1.0):
+    if not prompt or not shell.wait_for_path(marker, timeout=1.0):
         return False, "Ctrl-C at prompt left shell unresponsive"
     _unlink_if_exists(marker)
     return True, "prompt-level Ctrl-C preserved shell responsiveness"
@@ -2342,7 +2347,7 @@ def scenario_backtick_export_hostname_restores_prompt(shell: PtyShell) -> tuple[
 
     shell.send_line("export HOST=`hostname`")
     shell._pump(0.30)
-    end = time.monotonic() + 2.5
+    end = _deadline(2.5)
     while time.monotonic() < end:
         shell._pump(0.10)
         if _prompt_count(shell) > prompt_before:
@@ -2367,7 +2372,7 @@ def scenario_time_findprimes_returns_prompt(shell: PtyShell) -> tuple[bool, str]
         return False, reason
 
     shell.send_line("time ./Examples/pascal/base/FindPrimes")
-    if not shell.wait_for_substring("Find all prime numbers up to:", timeout=2.0):
+    if not shell.wait_for_substring("Find all prime numbers up to:", timeout=PROGRAM_STARTS):
         return False, "FindPrimes prompt did not appear"
 
     shell.send_line("10")
@@ -2390,7 +2395,7 @@ def scenario_findprimes_returns_prompt(shell: PtyShell) -> tuple[bool, str]:
         return False, reason
 
     shell.send_line("./Examples/pascal/base/FindPrimes")
-    if not shell.wait_for_substring("Find all prime numbers up to:", timeout=2.0):
+    if not shell.wait_for_substring("Find all prime numbers up to:", timeout=PROGRAM_STARTS):
         return False, "FindPrimes prompt did not appear"
 
     shell.send_line("10")
@@ -2540,10 +2545,9 @@ def scenario_ctrl_c_ends_substitution_wait(shell: PtyShell) -> tuple[bool, str]:
         _unlink_if_exists(marker)
         terminal.send_line("x=$(sleep 30 &); echo __NOT_REACHED__")
         terminal._pump(1.0)
-        terminal.send(b"\x03")
-        terminal._pump(0.50)
+        prompt = terminal.key_for_prompt(b"\x03", 3.0)
         terminal.send_line(f"touch {_shell_path(marker)}")
-        if not terminal.wait_for_path(marker, timeout=3.0):
+        if not prompt or not terminal.wait_for_path(marker, timeout=3.0):
             return False, "Ctrl-C did not end the wait for the job"
         _unlink_if_exists(marker)
         return True, "Ctrl-C ended the wait for the job"
@@ -2567,13 +2571,13 @@ def scenario_history_file_keeps_its_limit(shell: PtyShell) -> tuple[bool, str]:
     for word in ("one", "two", "three", "four"):
         count = _prompt_count(shell)
         shell.send_line(f": {word}")
-        end = time.monotonic() + 2.5
+        end = _deadline(2.5)
         while _prompt_count(shell) <= count and time.monotonic() < end:
-            shell._pump(0.05)
+            shell._read_for(0.05)
     # The prompt can arrive before the shell has rewritten the file: on the iOS build it comes
     # through the terminal, whose output has a thread of its own.
     lines = None
-    end = time.monotonic() + 2.0
+    end = _deadline(2.0)
     while time.monotonic() < end:
         try:
             lines = HISTORY_LIMIT_FILE.read_text().splitlines()
@@ -2581,7 +2585,7 @@ def scenario_history_file_keeps_its_limit(shell: PtyShell) -> tuple[bool, str]:
             lines = None
         if lines == [": three", ": four"]:
             break
-        shell._pump(0.05)
+        shell._read_for(0.05)
     _unlink_if_exists(HISTORY_LIMIT_FILE)
     if lines is None:
         return False, "the history file is gone"
