@@ -138,6 +138,7 @@ only. One entry per release that changes exsh.
 - iOS and Mac apps: a signal for a script that `env`, `nohup`, `timeout`, `xargs` or `find -exec` runs
   reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
 - iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.
+- iOS and Mac apps: `top` keeps to its interval. One second took it 1.4.
 - iOS and Mac apps: `timeout` has GNU's options and status: `-k`, `-f`, `-p`, `-v`, 137 after a `KILL`. A
   signal for `timeout` goes to its command.
 - iOS and Mac apps: `micro` can be killed, and its tab closed, without ending the app. Two of them no longer

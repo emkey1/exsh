@@ -171,7 +171,7 @@ sleep 0.2 & x=$(echo a | { wait -n; echo "rc $?"; }); echo "nor a stage [$x]"; w
 unset a b fd v
 # wait -n with operands, and wait's options.
 ( ( exit 3 ) & p=$!; ( sleep 0.2; exit 4 ) & q=$!; wait -n $q; echo "named $?"; wait $p; echo "other $?" )
-( ( sleep 0.3; exit 3 ) & p=$!; ( sleep 0.1; exit 4 ) & q=$!; wait -n $p $q; echo "first of two $?" )
+( ( sleep 2; exit 3 ) & p=$!; ( sleep 0.1; exit 4 ) & q=$!; wait -n $p $q; echo "first of two $?" )
 ( ( sleep 0.1; exit 5 ) & sleep 0.3 & wait -n %1; echo "by job $?" )
 ( ( sleep 0.1; exit 7 ) & q=$!; wait -n 99999 $q 2>/dev/null; echo "past an unknown $?" )
 ( ( sleep 0.1; exit 7 ) & q=$!; wait -n %9 abc $q 2>/dev/null; echo "past bad ones $?" )
