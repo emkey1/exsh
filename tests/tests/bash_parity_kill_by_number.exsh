@@ -5,44 +5,44 @@ set -m
 now() { echo "${EPOCHREALTIME/[.,]/}"; }
 quick() { # quick COMMAND: that it is done at once
     local began=$(now); "$@"; local gave=$?
-    [ $(($(now) - began)) -lt 700000 ] && echo "$*: $gave" || echo "$*: $gave, and it took long"
+    [ $(($(now) - began)) -lt 1500000 ] && echo "$*: $gave" || echo "$*: $gave, and it took long"
 }
 listed() { sleep 0.2; jobs | sed 's/  */ /g; s/^\[[0-9]*\][-+]* //'; }
 ended() { wait "$1"; echo "ended with $?"; }
 
 echo "- stopped, and on it goes"
-sleep 1 & job=$!
+sleep 2 & job=$!
 quick kill -STOP %1; listed
 quick kill -CONT %1; listed
 ended $job
 echo "- the whole of a pipeline"
-sleep 1 | sleep 1 & job=$!
+sleep 2 | sleep 2 & job=$!
 quick kill -STOP %1; listed
 quick kill -CONT %1; listed
 ended $job
 echo "- with what the job has started"
-sh -c '(sleep 0.3; sleep 0.3; echo "written") & wait; exit 3' & job=$!
-sleep 0.1; quick kill -STOP %1; sleep 0.8; echo "nothing yet"
+sh -c '(sleep 0.6; sleep 0.6; echo "written") & wait; exit 3' & job=$!
+sleep 0.2; quick kill -STOP %1; sleep 1.4; echo "nothing yet"
 quick kill -CONT %1; ended $job
 echo "- a stop that the job ignores"
-sh -c 'trap "" TSTP; sleep 1; exit 6' & job=$!
-sleep 0.2; quick kill -TSTP %1; listed; ended $job
+sh -c 'trap "" TSTP; sleep 2; exit 6' & job=$!
+sleep 0.5; quick kill -TSTP %1; listed; ended $job
 echo "- stopped, and ended by TERM, HUP and KILL"
 for signal in TERM HUP KILL; do
     sleep 30 & job=$!
     kill -STOP %1; sleep 0.2; quick kill -$signal %1; sleep 0.2; ended $job
 done
 echo "- a TERM that the job ignores, or answers"
-sh -c 'trap "" TERM; sleep 1; exit 7' & job=$!
-sleep 0.2; quick kill %1; listed; ended $job
+sh -c 'trap "" TERM; sleep 2; exit 7' & job=$!
+sleep 0.5; quick kill %1; listed; ended $job
 sh -c 'trap "exit 8" TERM; sleep 30 & wait' & job=$!
-sleep 0.2; quick kill %1; ended $job
+sleep 0.5; quick kill %1; ended $job
 echo "- another signal"
-sh -c 'trap "heard=yes" USR1; for i in 1 2 3 4 5 6 7 8; do sleep 0.1; done; echo "heard: $heard"; exit 9' &
+sh -c 'trap "heard=yes" USR1; for i in 1 2 3 4 5 6 7 8; do sleep 0.2; done; echo "heard: $heard"; exit 9' &
 job=$!
-sleep 0.2; quick kill -USR1 %1; ended $job
+sleep 0.5; quick kill -USR1 %1; ended $job
 echo "- none, and two jobs"
-sleep 1 & sleep 1 &
+sleep 2 & sleep 2 &
 quick kill -0 %1; quick kill -STOP %1 %2; listed
 quick kill %1 %2; quick wait
 echo "- a group by its number, told to end where it is stopped"

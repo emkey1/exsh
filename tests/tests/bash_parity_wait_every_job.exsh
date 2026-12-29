@@ -64,8 +64,8 @@ wait %1; echo "first number $?"; wait %2; echo "second number $?"; wait $a; echo
 ( exit 3 ) & a=$!; sleep 0.2; jobs > /dev/null; wait $a; echo "jobs keeps the pid $?"
 
 # disown: bash answers 0 at once, and the number has gone.
-( sleep 0.1; exit 3 ) & p=$!; disown; wait $p; echo "disowned $?"; wait %1; echo "disowned number $?"
-( sleep 0.1; exit 3 ) & p=$!; disown; sleep 0.3; wait $p; echo "disowned, ended $?"; wait
+( sleep 0.5; exit 3 ) & p=$!; disown; wait $p; echo "disowned $?"; wait %1; echo "disowned number $?"
+( sleep 0.5; exit 3 ) & p=$!; disown; sleep 1; wait $p; echo "disowned, ended $?"; wait
 
 # A subshell has its own jobs and numbers.
 ( exit 3 ) & a=$!; sleep 0.2; ( wait $a; echo "not the subshell's $?"; wait %1; echo "not its number $?" ); wait $a; echo "the shell's $?"
