@@ -49,7 +49,7 @@ signalled() {
     "$shell" "s$n" > "out$n" &
     j=$!
     wait_for up
-    sleep 0.1
+    sleep 0.3
     kill -"$1" -- -"$j"
     k=$?
     touch sent

@@ -28,7 +28,7 @@ kill -CONT %1; wait %1; say $? "it goes on"
 echo "- with no job control"
 set +m
 sh -c 'kill -STOP $$; exit 5' & job=$!
-{ sleep 0.5; kill -CONT $job; } &
+{ sleep 0.5; while kill -CONT $job; do sleep 0.2; done; } & # More than once: it may stop late.
 wait $job; say $? "by its pid"
 wait
 rm -f "$warnings"

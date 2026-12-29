@@ -16,5 +16,6 @@ sleep 0.2 & p=$!; x=$(wait "$p" 2>/dev/null; echo in); echo "[$x]"; wait "$p"; e
 sleep 0.2 & x=$(eval wait 2>/dev/null; echo in); echo "[$x]"; wait; echo "out $?"
 
 # A job that has already ended can be found in there, and the shell can still ask.
-( exit 3 ) & p=$!; sleep 0.1; x=$(wait "$p" 2>/dev/null; echo "in $?"); echo "[$x]"; wait "$p"; echo "out $?"
-( exit 4 ) & p=$!; sleep 0.1; x=$(wait 2>/dev/null; echo "in $?"); echo "[$x]"; wait "$p"; echo "out $?"
+gone() { while kill -0 "$1" 2>/dev/null; do sleep 0.02; done; }
+( exit 3 ) & p=$!; gone $p; x=$(wait "$p" 2>/dev/null; echo "in $?"); echo "[$x]"; wait "$p"; echo "out $?"
+( exit 4 ) & p=$!; gone $p; x=$(wait 2>/dev/null; echo "in $?"); echo "[$x]"; wait "$p"; echo "out $?"

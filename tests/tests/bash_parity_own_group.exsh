@@ -75,20 +75,20 @@ sleep 0.6
 
 # A foreground command, with a trap so that what the shell runs still takes the signal.
 trap 'echo trapped' TERM
-( sleep 0.2; kill -TERM 0 ) &
+( sleep 0.4; kill -TERM 0 ) &
 sleep 5
 echo "foreground $?"
 wait
-( sleep 0.2; kill -TERM 0 ) &
+( sleep 0.4; kill -TERM 0 ) &
 sleep 5 | sleep 5
 echo "pipeline $?"
 wait
-( sleep 0.2; kill -TERM 0 ) &
+( sleep 0.4; kill -TERM 0 ) &
 ( sleep 5; echo no )
 echo "subshell $?"
 wait
 f() { sleep 5; echo "function goes on $?"; }
-( sleep 0.2; kill -TERM 0 ) &
+( sleep 0.4; kill -TERM 0 ) &
 f
 echo "function $?"
 wait
@@ -98,15 +98,15 @@ trap - TERM
 printf '#!/bin/sh\nsleep 5; echo no\n' > "$d/x"
 chmod +x "$d/x"
 trap 'echo trapped' INT
-( sleep 0.2; kill -INT 0 ) &
+( sleep 0.4; kill -INT 0 ) &
 { sleep 5; echo no; } | cat
 echo "INT first stage $?"
 wait
-( sleep 0.2; kill -INT 0 ) &
+( sleep 0.4; kill -INT 0 ) &
 "$d/x"
 echo "INT script $?"
 wait
-( sleep 0.2; kill -INT 0 ) &
+( sleep 0.4; kill -INT 0 ) &
 x=$("$d/x")
 echo "INT script in a substitution $?"
 wait

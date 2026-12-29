@@ -13,7 +13,7 @@ t() {
     (
         trap 'echo trapped; exit 3' TERM
         me=$BASHPID
-        ( sleep 0.2; kill -TERM $me ) &
+        ( sleep 0.4; kill -TERM $me ) &
         eval "$1"
         echo no
     )
@@ -39,14 +39,14 @@ t 'trap "echo bye \$?" EXIT; read x < p'
 (
     trap 'echo trapped' TERM
     me=$BASHPID
-    ( sleep 0.2; kill -TERM $me ) &
+    ( sleep 0.4; kill -TERM $me ) &
     x=$(<p)
     echo "open $? <$x>"
 )
 (
     trap 'echo trapped' TERM
     me=$BASHPID
-    { echo one; sleep 0.2; kill -TERM $me; sleep 0.2; echo two; } > p &
+    { echo one; sleep 0.4; kill -TERM $me; sleep 0.2; echo two; } > p &
     x=$(<p)
     echo "read $? <$x>"
 )

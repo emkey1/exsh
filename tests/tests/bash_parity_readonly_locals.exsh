@@ -1,0 +1,39 @@
+# A local's read-only mark is its own: it ends with the function, and neither the next call nor a function called from there
+# is bound by it.
+f() { local -r l=$1; echo "in $l"; }
+f 1; f 2; l=out; echo "after: $l"
+g() { declare -r d=$1; echo "g $d"; }; g 1; g 2; d=out; echo "after: $d"
+t() { typeset -r e=$1; echo "t $e"; }; t 1; t 2; e=out; echo "after: $e"
+h() { local r=1; readonly r; echo "h $r"; }; h; h; r=out; echo "after: $r"
+j() { local -r l=1; k; echo "j $l"; }; k() { local l=2; echo "k $l"; l=3; echo "k $l"; }; j
+n() { local -ri num=2+3; echo "$num"; }; n; n; num=text; echo "$num"
+both() { local -r a=1 b=2; echo "$a $b"; ( a=3; echo no ); echo "status $?"; echo "$(inner)"; }; inner() { local a=sub; echo "$a"; }; both
+shown() { local -rx SHOWN=/x; env | grep '^SHOWN='; }; shown; shown; env | grep '^SHOWN=' || echo "not outside"
+
+# What it does hold for: this function, and what it calls when that has none of its own.
+m() { local -r l=1; (l=5) 2>/dev/null || echo "m keeps $l"; }; m
+again() { local -r a=1; local a=2; echo "again $? $a"; local a; echo "again $? $a"; }; again
+over() { local -r a=1; declare a=2; echo "over $? $a"; }; over
+late() { local a=1; local -r a; echo "late $a"; a=2; echo no; }; late
+echo next
+reach() { local -r a=1; deep; echo no; }; deep() { a=5; echo no; }; reach
+echo next
+gone() { local -r a=1; unset a; echo "gone $? $a"; }; gone
+turns() { for i in 1 2; do local -r w=$i; echo "turn $w $?"; done; }; turns
+
+# A global that is read-only binds functions too.
+readonly top=1
+hides() { local top=2; echo "hides $? $top"; }; hides; hides_too() { declare top=2; echo "hides too $? $top"; }; hides_too
+makes() { readonly made=1; }; makes; echo "$made"; made=2; echo no
+echo next
+
+# The marks of a local that is already there stay.
+number() { local -i n=1; local n=2+3; echo "$n"; n+=4; echo "$n"; }; number
+upper() { local -u s=ab; local s=cd; echo "$s"; local -l s=EF; echo "$s"; }; upper
+
+# The listing can be read back, arrays too, and has the locals.
+list=(x "y z"); readonly list; readonly -a more=(1 2); export out=5; readonly out
+lists() { local -r mine=in; readonly -p | grep -E ' (mine|top|list|more|out)='; }; lists
+readonly | grep -c ' mine='; readonly -a | grep -E ' (top|list|more)='
+bash_line=$(readonly -p | grep ' list='); (unset -v copy; eval "${bash_line/ list=/ copy=}"; echo "${#copy[@]} ${copy[1]}")
+readonly -z; echo $?

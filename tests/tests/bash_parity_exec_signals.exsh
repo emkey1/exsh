@@ -52,7 +52,7 @@ one() {
         j=$!
         wait_for pid
         while [ ! -s pid ]; do sleep 0.01; done
-        sleep 0.1
+        sleep 0.25
         kill -"$s" "$(cat pid)"
         wait "$j"
         printf '%s rc=%s [%s] %s\n' "$s" "$?" "$(tr '\n' '|' < "out$n")" "$1"

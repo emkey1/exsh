@@ -24,6 +24,16 @@ z=$( { sleep 0.5; exit 9; } & exit 4 ); echo "rc=$?"
 s=$(date +%s); z=$(sleep 2 &); e=$(date +%s)
 [ "$((e-s))" -ge 1 ] && echo "[$z] waited" || echo "[$z] did not wait"
 
+# So is whatever else holds it: the command of a >(...), and what a subshell or a shell in there left behind.
+echo "[$(echo written > >(sleep 0.5; cat))]"
+echo "[$(echo written > >(sleep 0.5; cat; echo more); echo own)]"
+echo "[$(echo written | tee >(sleep 0.5; cat) > /dev/null)]"
+echo "[$(exec > >(sleep 0.5; tr a-z A-Z); echo written)]"
+echo "[$( ( { sleep 0.5; echo late; } & ) )]"
+echo "[$( ( : | { sleep 0.5; echo late; } & ) )]"
+echo "[$( ( { y=$(sleep 0.5; echo in); echo "late $y"; } & ) )]"
+echo "[$(sh -c '{ sleep 0.5; echo late; } &')]"
+
 # One that sent its output elsewhere is not. Nothing here must keep the pipe open for it.
 quick() {
     e=$(date +%s)
@@ -34,6 +44,9 @@ s=$(date +%s); z=$( { sleep 5; } > /dev/null 2>&1 & echo early); quick group
 s=$(date +%s); z=$( ( sleep 5 ) > /dev/null 2>&1 & echo early); quick subshell
 s=$(date +%s); z=$(y=$(sleep 5 > /dev/null 2>&1 & echo in); echo "$y"); quick nested
 s=$(date +%s); z=$(exec > /dev/null; { sleep 5; } & echo gone); quick exec_away
+s=$(date +%s); z=$( ( { sleep 5; } > /dev/null 2>&1 & ); echo early); quick left_behind
+s=$(date +%s); z=$(: <(sleep 5); echo early); quick procsub
+s=$(date +%s); z=$(echo x > >(exec sleep 5 > /dev/null); echo early); quick procsub_exec
 
 # The jobs in there are none of the shell's afterwards.
 z=$(sleep 0.1 & echo bg); echo "[$z] [$!]"
@@ -55,6 +68,6 @@ g() { echo in-g; } 3>&1
 z=$(g); echo "[$z]"
 z=$({ echo group; } 3>&1); echo "[$z]"
 z=$(cat <(echo process-sub)); echo "[$z]"
-z=$(echo written > >(cat); sleep 0.1); echo "[$z]"
+z=$(echo written > >(cat)); echo "[$z]"
 for i in 1 2 3; do z=$(echo "again $i"); echo "$z"; done
 n=0; while [ "$n" -lt 50 ]; do z=$(echo "$n"); n=$((n+1)); done; echo "[$z]"

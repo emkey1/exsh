@@ -194,15 +194,16 @@ class PtyShell:
                     self.raw += chunk
                     self.output += self._normalise(chunk)
 
-    def wait_for_substring(self, needle: str, timeout: Optional[float] = None) -> bool:
+    def wait_for_substring(self, needle: str, timeout: Optional[float] = None, after: int = 0) -> bool:
+        """`after`: a length the output had, for a text that can have come before."""
         if timeout is None:
             timeout = self.timeout
         end = _deadline(timeout)
         while time.monotonic() < end:
             self._read_for(0.05)
-            if needle in self.output:
+            if needle in self.output[after:]:
                 return True
-        return needle in self.output
+        return needle in self.output[after:]
 
     def key_for_prompt(self, key: bytes, limit: float) -> bool:
         """Press a key that ends or stops the program in front, and wait for the shell's next prompt: what is typed
@@ -229,15 +230,20 @@ class PtyShell:
             raise RuntimeError("PTY closed")
         fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
-    def wait_for_path(self, path: Path, timeout: Optional[float] = None) -> bool:
+    def wait_for_path(self, path: Path, timeout: Optional[float] = None, written: bool = False) -> bool:
+        """`written`: with something in it. The shell makes a command's file before the command writes."""
+
+        def there() -> bool:
+            return path.exists() and (not written or path.stat().st_size > 0)
+
         if timeout is None:
             timeout = self.timeout
         end = _deadline(timeout)
         while time.monotonic() < end:
             self._read_for(0.05)
-            if path.exists():
+            if there():
                 return True
-        return path.exists()
+        return there()
 
     def tail(self, max_chars: int = 1800) -> str:
         return self.output[-max_chars:]
@@ -1173,6 +1179,8 @@ def scenario_ctrl_c_drops_the_line(shell: PtyShell) -> tuple[bool, str]:
         "eval 'while :; do :; done'",
         "x=$(sleep 9)",
         "x=$(while :; do :; done)",
+        "x=$( (sleep 9; echo late) & )",
+        "x=$(echo a > >(sleep 9; cat))",
         "echo $(sleep 9) x",
         "[[ $(sleep 9) == a ]]",
         "(( $(sleep 9; echo 1) ))",
@@ -1313,7 +1321,7 @@ def scenario_ctrl_c_stops_changes(shell: PtyShell) -> tuple[bool, str]:
             shell._pump(0.3)
             before = len(shell.output)
             shell.send_line('echo out""_$?; cd - > /dev/null')
-            if not shell.wait_for_substring("out_", timeout=10.0) or "out_" not in shell.output[before:]:
+            if not shell.wait_for_substring("out_", timeout=10.0, after=before):
                 return False, f"no prompt after Ctrl-C at `{command}`"
             first = left()
             shell._pump(0.7)
@@ -1413,7 +1421,7 @@ def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tu
     shell.send_line(
         f"jobs -l | grep 'watch -n 1 date' > {_shell_path(pid_before_path)}"
     )
-    if not shell.wait_for_path(pid_before_path, timeout=3.0):
+    if not shell.wait_for_path(pid_before_path, timeout=3.0, written=True):
         return False, "Unable to capture jobs -l output for stopped watch"
     stopped_pid_before = _latest_watch_pid(pid_before_path.read_text(errors="replace"))
     if stopped_pid_before is None:
@@ -1447,7 +1455,7 @@ def scenario_ctrl_z_stops_local_vproc_and_restores_prompt(shell: PtyShell) -> tu
     shell.send_line(
         f"jobs -l | grep 'watch -n 1 date' > {_shell_path(pid_after_path)}"
     )
-    if not shell.wait_for_path(pid_after_path, timeout=3.0):
+    if not shell.wait_for_path(pid_after_path, timeout=3.0, written=True):
         return False, "Unable to capture jobs -l output after fg -> Ctrl-Z"
     stopped_pid_after = _latest_watch_pid(pid_after_path.read_text(errors="replace"))
     if stopped_pid_after is None:
@@ -1521,7 +1529,7 @@ def scenario_ctrl_z_fg_resumes_clike_frontend(shell: PtyShell) -> tuple[bool, st
         return False, "Initial clike stop was not visible in jobs output"
 
     shell.send_line(f"jobs -l > {_shell_path(pid_before_path)}")
-    if not shell.wait_for_path(pid_before_path, timeout=3.0):
+    if not shell.wait_for_path(pid_before_path, timeout=3.0, written=True):
         return False, "Unable to capture clike pid before fg"
     pid_before = _latest_pid_for_command(
         pid_before_path.read_text(errors="replace"),
@@ -1546,7 +1554,7 @@ def scenario_ctrl_z_fg_resumes_clike_frontend(shell: PtyShell) -> tuple[bool, st
         return False, "clike frontend was not stopped after fg -> Ctrl-Z"
 
     shell.send_line(f"jobs -l > {_shell_path(pid_after_path)}")
-    if not shell.wait_for_path(pid_after_path, timeout=3.0):
+    if not shell.wait_for_path(pid_after_path, timeout=3.0, written=True):
         return False, "Unable to capture clike pid after fg -> Ctrl-Z"
     pid_after = _latest_pid_for_command(
         pid_after_path.read_text(errors="replace"),
@@ -1776,7 +1784,7 @@ def scenario_ctrl_z_fg_resumes_shebang_frontend(shell: PtyShell) -> tuple[bool, 
         return False, "Initial shebang frontend stop was not visible in jobs output"
 
     shell.send_line(f"jobs -l > {_shell_path(pid_before_path)}")
-    if not shell.wait_for_path(pid_before_path, timeout=3.0):
+    if not shell.wait_for_path(pid_before_path, timeout=3.0, written=True):
         return False, "Unable to capture shebang frontend pid before fg"
     pid_before = _latest_pid_for_command(
         pid_before_path.read_text(errors="replace"),
@@ -1831,7 +1839,7 @@ def scenario_read_silent_does_not_echo(shell: PtyShell) -> tuple[bool, str]:
     shell.send_line(f'read -s v; printf "%s" "$v" > {_shell_path(marker)}')
     shell._pump(0.5)
     shell.send_line("hidden-word")
-    if not shell.wait_for_path(marker):
+    if not shell.wait_for_path(marker, written=True):
         return False, "read -s did not finish on Return"
     if marker.read_text() != "hidden-word":
         return False, f"read -s got {marker.read_text()!r}"
@@ -1848,7 +1856,7 @@ def scenario_read_n_needs_no_return(shell: PtyShell) -> tuple[bool, str]:
     shell.send_line(f'read -n 2 v; printf "%s" "$v" > {_shell_path(marker)}')
     shell._pump(0.5)
     shell.send(b"ab")
-    if not shell.wait_for_path(marker):
+    if not shell.wait_for_path(marker, written=True):
         return False, "read -n 2 waited for more than two keys"
     if marker.read_text() != "ab":
         return False, f"read -n 2 got {marker.read_text()!r}"
@@ -1863,7 +1871,7 @@ def scenario_read_d_ends_at_its_delimiter(shell: PtyShell) -> tuple[bool, str]:
     shell.send_line(f'read -d x v; printf "%s" "$v" > {_shell_path(marker)}')
     shell._pump(0.5)
     shell.send(b"abx")
-    if not shell.wait_for_path(marker):
+    if not shell.wait_for_path(marker, written=True):
         return False, "read -d x waited for a Return"
     if marker.read_text() != "ab":
         return False, f"read -d x got {marker.read_text()!r}"

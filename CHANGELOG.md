@@ -29,6 +29,9 @@ only. One entry per release that changes exsh.
   keeps the 1.
 - Assigning to a read-only variable drops the rest of the line, and the script goes on with the next
   one. It ended the script. `${x:=1}` and `local x` on such a name are refused.
+- `local -r`, `declare -r` in a function and `readonly` on a local hold for that call of the function. The
+  name stayed read-only for good, `readonly x` emptied a local `x`, and a second `local x=1` could change a
+  read-only one. `readonly -p` shows arrays as arrays and the locals too, and there is `readonly -a` and `-A`.
 - Extended patterns work in `${x##+( )}`, `${x//+(a)/b}` and `case x in !(a))`, follow
   `shopt extglob`, and match a letter beyond ASCII as one. A `(` that starts no group is a plain
   character, so `case "$x" in *"("*)` finds one. Long texts, which could take for ever, take
@@ -144,6 +147,15 @@ only. One entry per release that changes exsh.
   they print. They said "No child processes". `command time ./script` finds the script.
 - iOS and Mac apps: a program, or the shell itself, no longer stops now and then as if by Ctrl-C when a
   program beside it or in another tab ends. Ctrl-C can't hang `yes`, `top`, `watch`, `curl` or `tail`.
+- iOS and Mac apps: `$(cmd)` waits for everything that can still write into it, as a `>(cmd)` or a job
+  that a subshell has left behind. What came late was lost.
+- iOS and Mac apps: a window or a sound belongs to the program, or the shell, that opened it, and goes
+  when that ends or is killed. A killed program's window stayed in front of the terminal, and the end of any
+  other program could close it. After `kill` at `WaitKeyEvent` no program could open a window again.
+- iOS and Mac apps: a tool that is killed while the system loads a library for it no longer takes the app
+  with it, as `md5sum` or `ssh` in their first moments.
+- iOS and Mac apps: `echo` and `declare -p` of a long text take a hundredth of the time, and a script that
+  prints line by line less than half.
 - iOS and Mac apps: every program in one of PSCAL's languages took 0.2 seconds longer than it needed. A
   script that runs a hundred of them is 20 seconds faster.
 - iOS and Mac apps: the program and the options on a script's first line count, as in `#!/bin/sh -e` and

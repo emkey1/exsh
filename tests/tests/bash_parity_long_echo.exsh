@@ -1,0 +1,25 @@
+# A long text goes out as fast from echo and declare -p as from printf's %b, which reads every character too. In the apps
+# each character of theirs looked up the task's output first: sixty times as long.
+x=$(printf '%1000000d' 1)
+best() { # COMMAND...: the least of five runs, in microseconds
+  local i start end least=999999999
+  for i in 1 2 3 4 5; do
+    start=${EPOCHREALTIME/[.,]/}
+    "$@" > /dev/null
+    end=${EPOCHREALTIME/[.,]/}
+    [ $((end - start)) -ge "$least" ] || least=$((end - start))
+  done
+  echo "$least"
+}
+limit=$(($(best printf '%b\n' "$x") * 8))
+for command in "echo" "echo -e" "declare -p"; do
+  case $command in declare*) word=x ;; *) word=$x ;; esac
+  took=$(best $command "$word")
+  [ "$took" -le "$limit" ] && echo "$command: fine" || echo "$command: $took microseconds, over $limit"
+done
+
+# And it is still the same text.
+[ "$(echo "$x")" = "$x" ] && [ "$(echo -e "$x\\c")" = "$x" ] && [ "$(declare -p x)" = "declare -- x=\"$x\"" ] && echo same
+echo -E 'a\tb' "c  d" -n; printf '%q\n' "$(echo -e 'a\tb\0101\x42\e[0m\\ \q \x \7')"; echo -n "no end"; echo " of line"
+echo -e 'cut\chere' and more; echo; echo -ne '\n'
+v='a"b\c$d`e'; declare -p v; trap 'echo "it'\''s"' USR1; trap -p USR1

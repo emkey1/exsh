@@ -44,7 +44,7 @@ signalled() {
     n=$((n + 1))
     printf '%s\n' "$2" > "s$n"
     rm -f pid
-    ( wait_for pid; sleep 0.1; kill -"$1" -- -"$(cat pid)" ) &
+    ( wait_for pid; sleep 0.3; kill -"$1" -- -"$(cat pid)" ) &
     k=$!
     "$shell" "s$n" > "out$n"
 }

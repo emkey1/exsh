@@ -3035,6 +3035,22 @@
             "description": "$$ is the script's shell in a function, eval, a sourced file, a subshell, a stage and the substitutions in them.",
             "script": "Tests/exsh/tests/bash_parity_shell_number.exsh",
             "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_long_echo",
+            "name": "echo of a long text costs no more than printf's",
+            "category": "parity",
+            "description": "echo, echo -e and declare -p print a million characters in a time of printf's order, and what they print is as before.",
+            "script": "Tests/exsh/tests/bash_parity_long_echo.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_readonly_locals",
+            "name": "A read-only local is read-only in its function's call only",
+            "category": "parity",
+            "description": "local -r, declare -r and readonly on a local end with the function, bind it and what it calls, and readonly's listing has them and can be read back.",
+            "script": "Tests/exsh/tests/bash_parity_readonly_locals.exsh",
+            "expect": "match_bash"
         }
     ]
 }

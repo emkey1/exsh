@@ -57,7 +57,7 @@ trap 'echo "in trap: $(signame $?)"; false' USR2
 sleep 5 &
 j=$!
 me=$$
-( sleep 0.1; kill -USR2 $me ) &
+( sleep 0.4; kill -USR2 $me ) &
 wait $j
 echo "wait: $(signame $?)"
 kill -0 $j && echo "still running"
@@ -72,7 +72,7 @@ trap 'echo got' USR1
 sleep 5 &
 j=$!
 me=$$
-( sleep 0.1; kill -USR1 $me ) &
+( sleep 0.4; kill -USR1 $me ) &
 wait
 echo "wait: $(signame $?)"
 kill $j
@@ -82,7 +82,7 @@ trap - USR1
 echo "-- during a foreground command, after it"
 trap 'echo "in trap: $?"; false' USR1
 me=$$
-( sleep 0.1; kill -USR1 $me; touch "$d/sent2" ) &
+( sleep 0.4; kill -USR1 $me; touch "$d/sent2" ) &
 ( wait_for "$d/sent2"; exit 4 )
 echo "after: $?"
 wait
@@ -135,7 +135,7 @@ sleep 5 &
 a=$!
 ( while :; do sleep 0.01; done ) &
 b=$!
-sleep 0.1
+sleep 0.4
 kill -USR1 $a
 wait $a
 echo "applet: $(signame $?)"
@@ -208,7 +208,7 @@ sh "$d/kill_self"
 echo "kills itself: $?"
 cat > "$d/job_kills" <<'EOF'
 me=$$
-( sleep 0.1; kill $me ) &
+( sleep 0.4; kill $me ) &
 n=0
 while [ "$n" -lt 500 ]; do sleep 0.01; n=$((n + 1)); done
 echo alive
@@ -218,7 +218,7 @@ echo "a job kills it: $?"
 cat > "$d/trap_exit" <<'EOF'
 trap 'echo "in trap: $?"; exit 7' USR1
 me=$$
-( sleep 0.1; kill -USR1 $me; touch "$1/sent4" ) &
+( sleep 0.4; kill -USR1 $me; touch "$1/sent4" ) &
 ( n=0; while [ ! -e "$1/sent4" ] && [ "$n" -lt 500 ]; do sleep 0.01; n=$((n + 1)); done; exit 4 )
 echo alive
 EOF
@@ -229,7 +229,7 @@ trap 'echo got; exit 8' USR1
 sleep 5 &
 j=$!
 me=$$
-( sleep 0.1; kill -USR1 $me; ) &
+( sleep 0.4; kill -USR1 $me; ) &
 wait $j
 echo alive
 EOF
@@ -240,7 +240,7 @@ trap 'echo got' USR1
 sleep 5 &
 j=$!
 me=$$
-( sleep 0.1; kill -USR1 $me; ) &
+( sleep 0.4; kill -USR1 $me; ) &
 wait $j
 if [ $? -gt 128 ]; then echo interrupted; fi
 kill $j

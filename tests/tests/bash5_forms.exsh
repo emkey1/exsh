@@ -27,12 +27,13 @@ readonly ro=1; (echo $((ro=2)); echo no) 2>/dev/null; echo "status $?"
 [[ abc == @(abc|def) ]] && echo y; [[ abc == !(x) ]] && echo z; [[ aaa == +(a) ]] && echo w; [[ b == ?(a)b ]] && echo v; [[ aab == *(a)b ]] && echo u
 shopt -s extglob; d="${TMPDIR:-/tmp}/exsh_extglob.$$"; mkdir -p "$d"; cd "$d"; touch a.c a.h b.c; echo @(a|b).c; echo !(a).c; echo +(a).?; x=abc; case $x in @(abc|def)) echo yes;; esac; cd /; rm -rf "$d"
 [ -n "$BASH_VERSION" ] && [ "${BASH_VERSINFO[0]}" -ge 4 ] && echo versioned
+gone() { while kill -0 "$1" 2>/dev/null; do sleep 0.02; done; }
 (sleep 0.5; exit 3) & (exit 5) & wait -n; echo $?; wait -n; echo $?; wait -n; echo $?
-(exit 4) & (exit 4) & sleep 0.3; wait -n; echo $?; wait -n; echo $?; wait -n; echo $?
-(exit 6) & sleep 0.2; wait; (exit 7) & wait -n; echo $?; wait -n; echo $?
-(sleep 0.2; exit 8) & wait; (exit 9) & wait -n; echo $?
-(exit 3) & a=$!; sleep 0.2; wait $a; echo $?; wait -n; echo $?
-(exit 3) & a=$!; (exit 4) & sleep 0.2; wait $a; wait -n; echo $?; wait -n; echo $?; wait $a; echo $?
+(exit 4) & a=$!; (exit 4) & gone $!; gone $a; wait -n; echo $?; wait -n; echo $?; wait -n; echo $?
+(exit 6) & gone $!; wait; (exit 7) & wait -n; echo $?; wait -n; echo $?
+(sleep 0.5; exit 8) & wait; (exit 9) & wait -n; echo $?
+(exit 3) & a=$!; gone $a; wait $a; echo $?; wait -n; echo $?
+(exit 3) & a=$!; (exit 4) & gone $!; gone $a; wait $a; wait -n; echo $?; wait -n; echo $?; wait $a; echo $?
 b=([5]=x); unset b; declare -A b; b[k]=v; b[j]=w; echo "${b[k]} ${b[j]}"
 k() { case b in b) return 4;; esac; }; case a in a) k; echo one;;& a) echo two;; esac
 # declare -p with no names (bash 3.2 prints nothing), a local's value, what has none yet.
@@ -47,7 +48,7 @@ f() { local v=1; unset v; declare -p v; echo "rc=$?"; }; f
 # 3.2 expands this one before the prefix before it.
 A=1 B=${A:-d} sh -c 'echo "$B"'; unset A
 declare -A sa; f() { local sa=1; declare -p sa; env | grep -c '^sa='; }; f; sa[k]=v; echo "${sa[k]}"
-(exit 3) & sleep 0.5; x=$(wait -n 2>/dev/null; echo "in $?"); echo "[$x]"; wait -n; echo "out $?"
+(exit 3) & gone $!; x=$(wait -n 2>/dev/null; echo "in $?"); echo "[$x]"; wait -n; echo "out $?"
 sleep 0.2 & x=$(sleep 0 & wait -n; echo "in $?"); echo "[$x]"; wait; echo "out $?"
 # The numbers: 3.2 gives 255, 1 and 128 for the bad arguments, and goes by the failed command in an ERR trap.
 f() { return abc; echo no; }; f 2>/dev/null; echo "return word $?"
