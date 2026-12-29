@@ -2,17 +2,22 @@
 # terminal, too.
 set -m
 ready="${TMPDIR:-/tmp}/exsh_ignored_stops.$$" # there once a script ignores the signal: a new shell may take its time
+export nap
 for signal in TSTP TTIN TTOU; do
-    for program in 'sleep 0.6' 'sleep 0.6 | cat' '(sleep 0.6; echo inside)' '"$BASH" -c "sleep 0.6; :"' 'sleep 0.6 & wait'; do
-        rm -f "$ready"
-        "$BASH" -c "trap '' $signal; : > '$ready'; $program; echo gave \$?; exit 5" & job=$!
-        until [ -e "$ready" ]; do sleep 0.02; done
-        sleep 0.2; kill -$signal -- -$job
-        wait $job; echo "$signal, $program: $?"
-        kill -KILL -- -$job 2>/dev/null
+    for program in 'sleep $nap' 'sleep $nap | cat' '(sleep $nap; echo inside)' '"$BASH" -c "sleep $nap; :"' 'sleep $nap & wait'; do
+        for nap in 0.6 5 60; do # on a slow machine the program can be over before the signal comes
+            rm -f "$ready"
+            "$BASH" -c "trap '' $signal; : > '$ready'; $program; echo gave \$?; exit 5" > "$ready.said" & job=$!
+            until [ -e "$ready" ]; do sleep 0.02; done
+            sleep 0.2; kill -$signal -- -$job 2> /dev/null; sent=$?
+            wait $job; status=$?
+            kill -KILL -- -$job 2> /dev/null
+            [ $sent -eq 0 ] && break
+        done
+        cat "$ready.said"; echo "$signal, $program: $status"
     done
     "$BASH" -c "trap '' $signal; \"\$BASH\" -c 'trap \"echo caught\" $signal; trap -p $signal; kill -$signal \$\$; echo on it goes'"
 done
-rm -f "$ready"
+rm -f "$ready" "$ready.said"
 echo "- a trap that was there before the job control"
 "$BASH" -c 'trap "echo caught" TTIN TTOU; set -m; kill -TTIN $$; kill -TTOU $$; echo on it goes'
