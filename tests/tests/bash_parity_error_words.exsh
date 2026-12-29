@@ -1,0 +1,20 @@
+# When the system refuses something, the message names it and gives the system's own words for why.
+file="${TMPDIR:-/tmp}/error_words.$$"
+: > "$file"
+why() { sed 's/.*(999999) *-* *//'; }
+named() { sed "s|$file|FILE|; s/.*\($1: \)/\1/"; }
+
+echo "- a process that isn't there"
+kill 999999 2>&1 | why
+kill -KILL 999999 2>&1 | why
+kill -0 999999 2>&1 | why
+{ kill -HUP 999999; echo "status $?"; } 2>/dev/null
+
+echo "- a folder that isn't there, or is none"
+cd /no/such/folder 2>&1 | named cd
+cd "$file" 2>&1 | named cd
+cd "$file/below" 2>&1 | named cd
+pushd /no/such/folder 2>&1 | named pushd
+cd /no/such/folder 2>/dev/null; echo "status $?"
+
+rm -f "$file"

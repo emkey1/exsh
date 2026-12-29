@@ -1427,6 +1427,14 @@
       "expect": "match_bash"
     },
     {
+      "id": "bash_parity_error_words",
+      "name": "A message names what the system refused, and says why",
+      "category": "parity",
+      "description": "kill for a process that is not there, cd and pushd for a folder that is not there or is none: the system's own words, and for a folder its name.",
+      "script": "Tests/exsh/tests/bash_parity_error_words.exsh",
+      "expect": "match_bash"
+    },
+    {
       "id": "bash_parity_ignored_stops",
       "name": "A program ignores the stop signals that its script ignores",
       "category": "parity",

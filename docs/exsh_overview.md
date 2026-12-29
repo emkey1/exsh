@@ -319,10 +319,13 @@ in a script, for its subshells too, and `set +m` turns it off at a prompt. Such 
 terminal only if it is in front itself: started with `&`, it leaves the terminal with the prompt,
 and a command of it that uses the terminal is stopped. With job control `kill %1` reaches
 everything the job has started, and `wait` is done with a job that has stopped: its status is
-128 + the signal, and `wait -f` waits for its end. A script run as a command, as `sh file` or
+128 + the signal, and `wait -f` waits for its end. A prompt's user hears of a job that stops: at once if it was
+in front, or else before the next prompt. A script run as a command, as `sh file` or
 `./file`, has no job control however it was started; on iOS it runs on a thread of its own, so
 Ctrl-Z parks it and `fg` goes on. The last stage of a pipeline runs on the prompt's own thread
-there, which cannot park, so Ctrl-Z ends a script in that place, and the prompt shows it stopped.
+there, which cannot park, so Ctrl-Z ends a script in that place, and the prompt shows it stopped. A
+simple command started with `&` reads `/dev/null` there at a prompt too, where bash stops one that
+reads the terminal; a subshell, as in `(cat) &`, is stopped.
 
 ## Accessing core and extended builtins
 

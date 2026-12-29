@@ -86,6 +86,10 @@ only. One entry per release that changes exsh.
   stopped goes on when it gets `TERM` or `HUP`, to end of them.
 - `wait` is done with a job that has stopped, with 128 + the signal, and `wait -f` waits for its end. It
   waited for ever.
+- The shell tells of a job that stops, as `[1]+  Stopped   sleep 30`: right after Ctrl-Z, and before the next
+  prompt when it was in the background, as `cat &` is. On a Mac and on Linux only `jobs` showed that, and in
+  the apps nothing told of a job in the background.
+- `cd` and `pushd` name the folder that they can't go to.
 - What a script ignores by `trap '' TSTP`, `TTIN` or `TTOU` the programs it starts ignore too. They were
   stopped, and the script waited for them.
 - `ERR`, `DEBUG` and `RETURN` traps run for what the text of another trap does, and a trap that a
@@ -146,6 +150,8 @@ only. One entry per release that changes exsh.
   `#!/usr/bin/awk -f`, and one that isn't there is an error. All of them ran as scripts of the shell.
 - iOS and Mac apps: `env /bin/sh`, `xargs /usr/bin/awk` and `exec /bin/ls` find the tools by path, as a
   command line does.
+- iOS and Mac apps: `kill` says "No such process" when there is none. It gave another reason, as "Bad file
+  descriptor". `wait` right behind the kill of a stopped job gives that signal, never the one that stopped it.
 - iOS and Mac apps: a signal for a script that `env`, `nohup`, `timeout`, `xargs` or `find -exec` runs
   reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
 - iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.

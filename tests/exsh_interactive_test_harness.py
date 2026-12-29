@@ -1079,12 +1079,13 @@ CTRL_Z = b"\x1a"
 STOPPED = 128 + signal.SIGTSTP
 
 
-def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]:
+def _typed_cases(shell: PtyShell, cases, limit: float = 4.0, notices: bool = False) -> tuple[bool, str]:
     """Type each case's line, then its keys, then ask for `$?`, and compare what came out.
 
     A case is (line, keys, want). Keys are bytes sent as they are, a number to wait for so many
     seconds, a word in a tuple to wait for `out_word`, or a line to type. `want` is the status the next
-    line sees, then every word printed as `echo out""_word`, which is not the text that was typed. The
+    line sees, then every word printed as `echo out""_word`, which is not the text that was typed. With
+    `notices` what the shell says of a job is a word too, as `[1]+Stopped`. The
     cases have a shell of their own, whose home is an empty folder with a FIFO `p` (in the app's shell
     the root as well, so that its /proc is nobody else's). One that no longer answers within `limit`
     seconds is replaced for the next case.
@@ -1134,6 +1135,9 @@ def _typed_cases(shell: PtyShell, cases, limit: float = 4.0) -> tuple[bool, str]
             text = term.output[begin:]
             status = re.search(r"st_(\d+)", text)
             words = re.findall(r"out_(\w*)", text)
+            if notices:
+                words = [w or "".join(job.split()) for w, job in
+                         re.findall(r"out_(\w*)|^(\[\d\][-+ ] ?\s+[A-Z]\w+|\[\d\][-+ ] sleep)", text, re.M)]
             got = " ".join([status.group(1) if status else "no prompt"] + words)
             if got != want:
                 failed.append(f"`{line}`: got [{got}], want [{want}]")
@@ -2475,6 +2479,43 @@ def scenario_monitor_in_a_script(shell: PtyShell) -> tuple[bool, str]:
     return _typed_cases(shell, cases)
 
 
+def scenario_a_job_that_stops_is_told_of(shell: PtyShell) -> tuple[bool, str]:
+    """A job that stops is told of once: at once if it was in front, or else before the next prompt. A script and a
+    subshell say nothing. exsh used to leave it all to `jobs`, after a Ctrl-Z too."""
+    stops = "sh -c 'kill -STOP $$'"
+    over = ["kill -KILL %1 2>/dev/null", ""]
+    cases = [
+        ('sleep 30 & kill -STOP $!; echo out""_a', ['echo out""_b', "kill -CONT %1", 'echo out""_c', "kill -STOP %1",
+         'echo out""_d'] + over, "0 a [1]+Stopped b c [1]+Stopped d [1]+Killed"),
+        ("sleep 30 & kill -STOP $!; jobs", ['echo out""_a'] + over, "0 [1]+Stopped a [1]+Killed"),
+        (f'{stops}; echo out""_a', ['echo out""_b'] + over, "0 [1]+Stopped a b [1]+Killed"),
+        ("sleep 30", [b"\x1a"], f"{128 + signal.SIGTSTP} [1]+Stopped"),
+        ("kill -KILL %1 2>/dev/null; wait", [], "0"),
+        ("sleep 30 & sleep 31 & kill -STOP %1 %2; sleep 0.1", ["bg %1", "kill -KILL %1 %2", ""],
+         "0 [1]-Stopped [2]+Stopped [1]-sleep [1]-Killed [2]+Killed"),
+    ]
+    if "ios-host" not in str(shell.executable):
+        # In the apps these share their thread with the shell, and can't be gone on with.
+        cases += [
+            ("sleep 30", [b"\x1a", 'echo out""_a', "bg", 'echo out""_b', "fg", 0.2, b"\x1a", 'echo out""_c'] + over,
+             "0 [1]+Stopped a [1]+sleep b [1]+Stopped c [1]+Killed"),
+            (f'(set -m; {stops}; kill -KILL %1; echo out""_a)', [], "0 a"),
+            ('"$BASH" -c \'set -m; sh -c "kill -STOP \\$\\$"; kill -KILL %1; echo out""_a\'', [], "0 a"),
+        ]
+    return _typed_cases(shell, cases, notices=True)
+
+
+def scenario_killed_while_stopped(shell: PtyShell) -> tuple[bool, str]:
+    """`wait` right behind the kill of a stopped job gives that signal. In the apps the job's thread takes a while to
+    end, and until then `wait` took the job for a stopped one, and gave 149."""
+    cases = [('sleep 30 & kill -STOP $!; kill -KILL $!; wait $!; echo out""_$?', [], "0 137")]
+    if "ios-host" in str(shell.executable):
+        for name, number in (("TERM", 15), ("INT", 2), ("HUP", 1), ("KILL", 9)):
+            cases.append((f'( read x; echo no ) & sleep 0.6; kill -{name} $!; wait $!; echo out""_$?',
+                          [(str(128 + number),)], f"0 {128 + number}"))
+    return _typed_cases(shell, cases)
+
+
 def scenario_a_prompt_outlives_sigterm(shell: PtyShell) -> tuple[bool, str]:
     """`kill 0` at a prompt is for what runs in the shell's group, not for the shell."""
     ok, reason = _wait_for_prompt(shell)
@@ -3263,6 +3304,16 @@ SCENARIOS: List[Scenario] = [
         needs=("stty",),
     ),
     Scenario(
+        test_id="interactive_stop_notices",
+        name="A job that stops is told of, once",
+        run=scenario_a_job_that_stops_is_told_of,
+    ),
+    Scenario(
+        test_id="interactive_killed_while_stopped",
+        name="wait gives the signal of a job that was killed where it had stopped",
+        run=scenario_killed_while_stopped,
+    ),
+    Scenario(
         test_id="interactive_modes_after_a_signal",
         name="A command that a signal ended has the terminal's modes put back",
         run=scenario_modes_after_a_signal,
@@ -3483,7 +3534,7 @@ def ensure_executable(path_override: Optional[str]) -> Path:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run interactive PTY exsh signal regressions")
     parser.add_argument("--executable", type=str, default=None, help="Override exsh executable path")
-    parser.add_argument("--only", type=str, default=None, help="Run only tests whose id contains substring")
+    parser.add_argument("--only", type=str, default=None, help="Run only tests whose id contains this, or one of these with commas between")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="Per-step timeout in seconds")
     parser.add_argument("--list", action="store_true", help="List tests and exit")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("EXSH_TEST_JOBS") or 1),
@@ -3570,7 +3621,7 @@ def main() -> int:
     args = parse_args()
     scenarios = SCENARIOS
     if args.only:
-        scenarios = [s for s in scenarios if args.only in s.test_id]
+        scenarios = [s for s in scenarios if any(part in s.test_id for part in args.only.split(","))]
     if args.list:
         for s in scenarios:
             print(f"{s.test_id}: {s.name}")
