@@ -3067,6 +3067,22 @@
             "description": "wait, wait -n and fg in an eval, a sourced file, a trap and behind command find the jobs of the shell they are in, whose CHLD trap hears of each end.",
             "script": "Tests/exsh/tests/bash_parity_wait_inside.exsh",
             "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_trap_ignored_programs",
+            "name": "What trap '' ignores is ignored in the programs too, and CHLD in them alone",
+            "category": "parity",
+            "description": "With SIGCHLD ignored a shell still knows how its commands ended, wait -n comes back, and a signal ignored in an eval, a sourced file or a trap is ignored in what is started there.",
+            "script": "Tests/exsh/tests/bash_parity_trap_ignored_programs.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_trap_list",
+            "name": "trap lists by number, and kill -l and trap -l have bash's table",
+            "category": "parity",
+            "description": "trap prints each trap once, in the order of the signals' numbers; the table of the signals has five to a line and every signal of the system.",
+            "script": "Tests/exsh/tests/bash_parity_trap_list.exsh",
+            "expect": "match_bash"
         }
     ]
 }

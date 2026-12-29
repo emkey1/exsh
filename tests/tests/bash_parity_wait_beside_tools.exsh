@@ -5,6 +5,7 @@ d="${TMPDIR:-/tmp}/exsh_parity_beside.$$"
 mkdir -p "$d" || exit 1
 cd "$d" || exit 1
 
+to() { if command -v timeout > /dev/null; then timeout 9 "$@"; else "$@"; fi; } # a Mac has none
 beside() {
     rm -f go
     (until [ -e go ]; do sleep 0.05; done; exit 3) & j=$!
@@ -14,23 +15,23 @@ beside() {
 }
 by_xargs() { echo a | xargs sh -c 'jobs; echo "in $1"' sh; }
 beside true
-beside timeout 9 sh -c 'jobs; echo in'
-beside timeout 9 sh -c 'sleep 0.1 & wait; echo "in $?"'
+beside to sh -c 'jobs; echo in'
+beside to sh -c 'sleep 0.1 & wait; echo "in $?"'
 beside nohup sh -c 'jobs; echo in' 2> /dev/null
 beside find . -maxdepth 0 -exec sh -c 'jobs; echo in' \;
 beside env sh -c 'jobs; echo in'
 beside by_xargs
 
 # Its own jobs are still its own.
-own() { timeout 9 sh -c '(sleep 0.1; exit 4) & wait $!; echo "its own $?"'; }
+own() { to sh -c '(sleep 0.1; exit 4) & wait $!; echo "its own $?"'; }
 beside own
 
-job='rm -f go; (until [ -e go ]; do sleep 0.05; done; exit 5) & j=$!; timeout 9 sh -c :; : > go; wait "$j"'
+job='rm -f go; (until [ -e go ]; do sleep 0.05; done; exit 5) & j=$!; to sh -c :; : > go; wait "$j"'
 eval "$job; echo \"eval \$?\""
 printf '%s\n' "$job" 'echo "sourced $?"' > s.sh
 . ./s.sh
 rm -f go
-(until [ -e go ]; do sleep 0.05; done; echo late) > out & timeout 9 sh -c :
+(until [ -e go ]; do sleep 0.05; done; echo late) > out & to sh -c :
 (sleep 0.2; : > go) &
 wait; cat out
 

@@ -1,0 +1,22 @@
+#!/usr/bin/env exsh
+# The traps in the order of their numbers, each once, and the table of the signals, with those of this system.
+kill -l
+trap -l
+trap ': exit' EXIT
+trap ': debug' DEBUG
+trap ': err' ERR
+for signal in USR2 TERM CHLD WINCH HUP PIPE URG IO XCPU; do trap ": $signal" $signal; done
+trap '' TSTP QUIT
+trap
+trap -p CHLD IO EXIT
+for signal in $(kill -l | sed 's/[0-9]*)//g'); do echo "$signal $(kill -l $signal)"; done
+kill -l 130 143 15 0; kill -l 128 2> /dev/null; echo $?; kill -l 4294967298 2> /dev/null; echo $?
+trap - EXIT DEBUG ERR
+
+# Linux has more of them, RTMIN+3 and the like. They're sent and caught by those names.
+real=$(kill -l | sed -n 's/.*\(SIGRTMIN+3\).*/\1/p')
+for signal in ${real:+RTMIN $real 40 rtmax-1 SIGRTMAX}; do
+    trap 'echo "caught one"' $signal; trap; kill -$signal $$; trap - $signal
+    { (kill -$signal $BASHPID); } 2> /dev/null; kill -l $?
+done
+[ -z "$real" ] || kill -l RTMIN+99 2> /dev/null || echo "none such"

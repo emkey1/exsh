@@ -1,0 +1,38 @@
+#!/usr/bin/env exsh
+# What `trap ''` says is for the programs a shell starts, too, wherever in it it is said. SIGCHLD is for them alone: a
+# shell that ignored it itself got no status from its commands, only 0, and never came back from `wait -n`.
+d="${TMPDIR:-/tmp}/exsh_parity_ignored_programs.$$"
+mkdir -p "$d" || exit 1
+cat > "$d/ended.sh" <<'END'
+(sleep 0.1; exit 4) & wait $!; echo "job $?"
+(sleep 0.1; exit 5) & eval 'wait $!'; echo "in an eval $?"
+(exit 7); echo "subshell $?"
+"$BASH" -c 'exit 9'; echo "shell $?"
+ls "/missing-$$" > /dev/null 2>&1; [ $? -ne 0 ]; echo "program $?"
+x=$(exit 8); echo "substitution $?"
+(exit 3) | (exit 2); echo "pipeline $? ${PIPESTATUS[*]}"
+(sleep 0.1; exit 4) & wait -n; echo "next $?"
+sleep 0.2 & wait; echo "all $?"
+END
+trap '' CHLD
+. "$d/ended.sh"
+echo "--- what they find"
+"$BASH" -c trap
+echo "$("$BASH" -c trap)"
+("$BASH" -c trap)
+"$BASH" -c trap | cat
+(trap : CHLD; "$BASH" -c trap; trap - CHLD)
+echo "--- one that starts with it"
+"$BASH" -c 'trap "echo never" CHLD; trap; . "$1"; trap - CHLD; trap' one "$d/ended.sh"
+trap - CHLD
+echo "--- and without again"
+"$BASH" -c trap
+(exit 3); echo $?
+
+printf '%s\n' "trap '' HUP" '"$BASH" -c trap' 'echo "$("$BASH" -c trap)"' > "$d/ignore.sh"
+echo "--- eval"; eval "trap '' HUP; \"\$BASH\" -c trap; trap - HUP; echo back; \"\$BASH\" -c trap"
+echo "--- sourced"; . "$d/ignore.sh"; echo after; "$BASH" -c trap; trap - HUP
+echo "--- function"; f() { trap '' HUP; "$BASH" -c trap; trap - HUP; "$BASH" -c trap; }; f; eval f
+echo "--- trap"; trap '. "$d/ignore.sh"' USR1; kill -USR1 $$; echo after; "$BASH" -c trap; trap - HUP USR1
+echo "--- command"; command eval "trap '' HUP; \"\$BASH\" -c trap"; trap - HUP; "$BASH" -c trap
+rm -rf "$d"

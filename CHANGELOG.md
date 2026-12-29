@@ -95,6 +95,11 @@ only. One entry per release that changes exsh.
 - `cd` and `pushd` name the folder that they can't go to.
 - What a script ignores by `trap '' TSTP`, `TTIN` or `TTOU` the programs it starts ignore too. They were
   stopped, and the script waited for them.
+- After `trap '' CHLD`, or started with `CHLD` ignored, the shell knows how its commands ended. Every
+  status was 0, and `wait -n` never came back. Only the programs find the signal ignored.
+- `trap` lists each trap once, in the order of the signals' numbers. `kill -l` and `trap -l` print bash's
+  table, and `kill -l 143` says `TERM`. On Linux the names from `RTMIN` to `RTMAX` can be sent and caught, on a
+  Mac `INFO` and `EMT` can.
 - `ERR`, `DEBUG` and `RETURN` traps run for what the text of another trap does, and a trap that a
   subshell sets there runs too. A `DEBUG` trap rests while a sourced file runs, unless `set -T` hands
   it on.
@@ -153,6 +158,8 @@ only. One entry per release that changes exsh.
   `command`. It came back at once with status 0 while the job went on, `wait -n` never came back, and `fg`
   failed there. A trap for `CHLD` hears of a job's end there too. The same went wrong anywhere after `timeout`,
   `xargs`, `nohup` or `find -exec` had run a script beside the job.
+- iOS and Mac apps: a program started inside an `eval`, a sourced file or a trap ignores what was told to be
+  ignored there, as after `trap '' HUP`. It had only what was ignored before.
 - iOS and Mac apps: a window or a sound belongs to the program, or the shell, that opened it, and goes
   when that ends or is killed. A killed program's window stayed in front of the terminal, and the end of any
   other program could close it. After `kill` at `WaitKeyEvent` no program could open a window again.
