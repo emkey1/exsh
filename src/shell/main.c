@@ -4807,6 +4807,10 @@ static int exshRunChildCommand(int argc, char **argv) {
     shell_argv[3] = (char *)"exsh";
     memcpy(shell_argv + 4, argv, (size_t)argc * sizeof(char *));
     ShellRuntimeState *context = shellRuntimeCreateContext();
+    if (context) {
+        /* Or it takes the jobs of the shell above for its own, and that one's `wait` finds them gone. */
+        shellRuntimeContextStartedAsCommand(context);
+    }
     ShellRuntimeState *previous = context ? shellRuntimeActivateContext(context) : NULL;
     int status = exsh_main(argc + 4, shell_argv);
     if (context) {

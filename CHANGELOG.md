@@ -149,6 +149,10 @@ only. One entry per release that changes exsh.
   program beside it or in another tab ends. Ctrl-C can't hang `yes`, `top`, `watch`, `curl` or `tail`.
 - iOS and Mac apps: `$(cmd)` waits for everything that can still write into it, as a `>(cmd)` or a job
   that a subshell has left behind. What came late was lost.
+- iOS and Mac apps: `wait` finds the script's jobs also in a sourced file, an `eval` or a trap, and behind
+  `command`. It came back at once with status 0 while the job went on, `wait -n` never came back, and `fg`
+  failed there. A trap for `CHLD` hears of a job's end there too. The same went wrong anywhere after `timeout`,
+  `xargs`, `nohup` or `find -exec` had run a script beside the job.
 - iOS and Mac apps: a window or a sound belongs to the program, or the shell, that opened it, and goes
   when that ends or is killed. A killed program's window stayed in front of the terminal, and the end of any
   other program could close it. After `kill` at `WaitKeyEvent` no program could open a window again.

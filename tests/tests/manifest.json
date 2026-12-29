@@ -3051,6 +3051,22 @@
             "description": "local -r, declare -r and readonly on a local end with the function, bind it and what it calls, and readonly's listing has them and can be read back.",
             "script": "Tests/exsh/tests/bash_parity_readonly_locals.exsh",
             "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_wait_beside_tools",
+            "name": "wait keeps to its jobs when a tool starts a shell beside them",
+            "category": "parity",
+            "description": "In a function, an eval and a sourced file wait finds its background job after timeout, xargs, nohup, find or env has run a shell, which has no jobs but its own.",
+            "script": "Tests/exsh/tests/bash_parity_wait_beside_tools.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_wait_inside",
+            "name": "wait finds the script's jobs in an eval, a sourced file and a trap",
+            "category": "parity",
+            "description": "wait, wait -n and fg in an eval, a sourced file, a trap and behind command find the jobs of the shell they are in, whose CHLD trap hears of each end.",
+            "script": "Tests/exsh/tests/bash_parity_wait_inside.exsh",
+            "expect": "match_bash"
         }
     ]
 }

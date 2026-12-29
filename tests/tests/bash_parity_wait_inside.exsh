@@ -1,0 +1,61 @@
+#!/usr/bin/env exsh
+# eval, a sourced file, a trap and `command` are the shell itself, so `wait` there finds the script's jobs. In the apps it
+# came back at once with 0 while the job went on, `wait -n` never came back, and fg failed.
+d="${TMPDIR:-/tmp}/exsh_parity_inside.$$"
+mkdir -p "$d" || exit 1
+cd "$d" || exit 1
+
+job() { (sleep 0.1; exit "$1") & j=$!; }
+echo 'wait "$j"; echo "a file: $?"' > one.sh
+echo 'wait -n; echo "a file, next: $?"' > next.sh
+echo 'eval "wait \$j"; echo "an eval in a file: $?"' > deep.sh
+echo 'job 6' > start.sh
+
+job 3; command wait "$j"; echo "command: $?"
+job 3; builtin wait "$j"; echo "builtin: $?"
+job 3; eval 'wait "$j"'; echo "eval: $?"
+job 3; eval 'wait "$j"' 2> /dev/null; echo "eval, quiet: $?"
+job 3; eval "eval 'wait \"\$j\"'"; echo "eval in eval: $?"
+job 3; eval 'wait -n'; echo "eval, next: $?"
+job 3; eval 'wait -f %%'; echo "eval, by its job: $?"
+job 3; . ./one.sh
+job 3; . ./one.sh > out; cat out
+job 3; . ./next.sh
+job 3; . ./deep.sh
+f() { . ./one.sh; }
+job 3; f
+. ./start.sh; . ./one.sh
+. ./start.sh; eval 'wait -n'; echo "a file's job, next in an eval: $?"
+eval 'job 5'; . ./next.sh
+eval 'job 5; . ./one.sh'
+
+# Two at once, and all of them.
+(sleep 0.1; exit 4) & a=$!
+(sleep 0.4; exit 5) &
+eval 'wait -n $a $!; echo "one of two: $?"; wait -n; echo "the other: $?"; wait -n; echo "none: $?"'
+(sleep 0.2; echo written > all) &
+eval wait; cat all
+(sleep 0.1; exit 4) | (sleep 0.2; exit 6) &
+eval 'wait $!'; echo "a pipeline: $?"
+sleep 30 &
+eval 'kill $!; wait $!' 2> /dev/null; echo "killed: $?"
+
+# In a subshell, in a job, and in the trap that tidies up.
+(job 7; eval 'wait "$j"'; echo "a subshell: $?")
+(job 7; eval 'wait "$j"'; echo "a job: $?") &
+wait
+(job 8; trap 'wait "$j"; echo "the trap: $?"' EXIT; exit 0)
+
+# The end of a job is told to the script's trap, wherever the job was started or is waited for.
+trap 'echo "a child ended"' CHLD
+job 3; eval 'wait "$j"; echo $?'
+eval 'job 3; wait "$j"; echo $?'
+trap - CHLD
+
+# Only the shell's own jobs.
+job 3; k=$j
+(eval 'wait "$k"' 2> /dev/null; echo "not the subshell's: $?")
+wait "$k"; echo "the script's: $?"
+(set -m; (sleep 0.1; exit 4) & eval 'fg %1 > /dev/null'; echo "fg: $?") 2> /dev/null
+
+cd / && rm -rf "$d"
