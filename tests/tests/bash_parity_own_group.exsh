@@ -94,6 +94,24 @@ echo "function $?"
 wait
 trap - TERM
 
+# Ctrl-C's signal, with a shell of its own in front. The script's trap runs as well.
+printf '#!/bin/sh\nsleep 5; echo no\n' > "$d/x"
+chmod +x "$d/x"
+trap 'echo trapped' INT
+( sleep 0.2; kill -INT 0 ) &
+{ sleep 5; echo no; } | cat
+echo "INT first stage $?"
+wait
+( sleep 0.2; kill -INT 0 ) &
+"$d/x"
+echo "INT script $?"
+wait
+( sleep 0.2; kill -INT 0 ) &
+x=$("$d/x")
+echo "INT script in a substitution $?"
+wait
+trap - INT
+
 # From inside a substitution.
 sleep 5 & j=$!
 trap '' TERM

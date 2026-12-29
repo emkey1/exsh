@@ -868,7 +868,7 @@ int shellRunSource(const char *source,
         vmNativePrepare(chunk, procedure_table, !options->quiet);
     }
     InterpretResult result = interpretBytecode(vm, chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
-    left_stages = !options->share_runtime_context && shellRuntimeChunkLeftStages();
+    left_stages = shellRuntimeChunkLeftStages() && !options->share_runtime_context;
     /* At a prompt that waits for the line after: a known difference, listed in the release notes. */
     if (!options->keep_line_state) {
         shellRuntimeFinishChunk(vm);

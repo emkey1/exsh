@@ -404,10 +404,11 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
 
 
 def main(argv: List[str]) -> int:
-    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
-        # Started with nohup. What the shells ignored from the start, no trap of theirs could change. A handler
-        # is lost when a program starts, so with one here they have the default again.
-        signal.signal(signal.SIGHUP, lambda *_: None)
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(sig) == signal.SIG_IGN:
+            # Started with nohup, or by a script with `&`. What the shells ignored from the start, no trap of theirs
+            # could change. A handler is lost when a program starts, so with one here they have the default again.
+            signal.signal(sig, lambda *_: None)
     args = parse_args(argv)
     tests = load_manifest(args.manifest)
     if args.only:

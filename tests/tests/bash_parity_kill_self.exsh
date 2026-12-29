@@ -3,9 +3,8 @@
 # the subshell that is. On iOS a subshell is a thread that used to run on with its task marked dead.
 # Bash 3.2 has no BASHPID, so there the subshell asks a child who its parent is. What bash reports
 # on stderr for a killed subshell differs by version, so it is not compared. Each form has `echo no`
-# after the kill. Not here because exsh differs on every flavour: INT and QUIT, where a status of
-# 130 or 131 ends the shell too, and BASHPID in a substitution, which has no task of its own. Nor
-# HUP: a queued run starts the harness under nohup, and bash keeps HUP ignored where exsh doesn't.
+# after the kill. Not here because exsh differs on every flavour: BASHPID in a substitution, which has
+# no task of its own.
 exec 2> /dev/null
 
 D="${TMPDIR:-/tmp}/exsh-kill-self.$$"
@@ -24,12 +23,17 @@ mine() {
 ( mine; kill -USR1 $p; echo no ); echo "usr1 $?"
 ( mine; kill -ALRM $p; echo no ); echo "alrm $?"
 ( mine; kill -PIPE $p; echo no ); echo "pipe $?"
+( mine; kill -HUP $p; echo no ); echo "hup $?"
+( mine; kill -INT $p; echo no ); echo "int $?"
+( mine; kill -QUIT $p; echo no ); echo "quit $?"
 ( mine; kill -s TERM $p; echo no ); echo "named $?"
 ( mine; kill -15 $p; echo no ); echo "number $?"
 
 # With a trap or ignored, it goes on.
 ( trap 'echo caught' TERM; mine; kill -TERM $p; echo goes on ); echo "trapped $?"
 ( trap '' TERM; mine; kill -TERM $p; echo goes on ); echo "ignored $?"
+( trap '' QUIT; mine; kill -QUIT $p; echo goes on ); echo "ignored quit $?"
+( trap 'echo caught' QUIT; mine; kill -QUIT $p; echo goes on ); echo "trapped quit $?"
 ( mine; kill -CHLD $p; echo goes on ); echo "default ignored $?"
 
 # Wherever in it the signal is sent.
@@ -49,6 +53,9 @@ f() { ( mine; kill -TERM $p; echo no ); echo "in a function $?"; }; f
 ( mine; kill -TERM $p; echo no ) & wait $!; echo "job $?"
 ( mine; kill -TERM $p ) & wait $!; echo "job, last command $?"
 ( mine; kill -TERM $p; echo no ) | cat; echo "piped ${PIPESTATUS[0]}"
+( mine; kill -QUIT $p; echo no ) | cat; echo "piped quit ${PIPESTATUS[0]}"
+f() { ( mine; kill -QUIT $p; echo no ); echo "quit in a function $?"; }; f
+trap 'echo outer' QUIT; ( mine; kill -QUIT $p; echo no ); echo "quit with a trap outside $?"; trap - QUIT
 { mine; kill -TERM $p; echo no; } | cat; echo "first stage ${PIPESTATUS[0]}"
 echo a | { mine; kill -TERM $p; echo no; }; echo "last stage $?"
 

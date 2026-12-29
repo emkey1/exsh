@@ -3614,10 +3614,11 @@ def report(result: Result) -> None:
 def main() -> int:
     # The default action would skip the finally that ends a scenario's shell and its jobs.
     signal.signal(signal.SIGTERM, _stop_run)
-    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
-        # Started with nohup. What the shells ignored from the start, no trap of theirs could change. A handler
-        # is lost when a program starts, so with one here they have the default again.
-        signal.signal(signal.SIGHUP, lambda *_: None)
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(sig) == signal.SIG_IGN:
+            # Started with nohup, or by a script with `&`. What the shells ignored from the start, no trap of theirs
+            # could change. A handler is lost when a program starts, so with one here they have the default again.
+            signal.signal(sig, lambda *_: None)
     args = parse_args()
     scenarios = SCENARIOS
     if args.only:

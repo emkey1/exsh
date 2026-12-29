@@ -1018,7 +1018,7 @@
             "id": "bash_parity_kill_self_exit_trap",
             "name": "A shell dying of a signal runs its EXIT trap, keeping the signal's status",
             "category": "builtins",
-            "description": "Every fatal signal but KILL, and an exit in the trap changes nothing. iOS flavour only: on a host exsh leaves the default action to the host.",
+            "description": "Every fatal signal but KILL, and an exit in the trap changes nothing.",
             "script": "Tests/exsh/tests/bash_parity_kill_self_exit_trap.exsh",
             "expect": "match_bash"
         },
@@ -2656,7 +2656,7 @@
             "id": "bash_parity_own_group",
             "name": "With no job control a command stays in the shell's group",
             "category": "parity",
-            "description": "kill 0 reaches a job, a foreground command, a pipeline, a subshell and a function; no group has a job's number, kill %1 reaches every stage, and set -m turns a group back on. Each kill 0 runs in a session of its own.",
+            "description": "kill 0 reaches a job, a foreground command, a pipeline, a subshell and a function, and with INT the script's own trap too; no group has a job's number, kill %1 reaches every stage, and set -m turns a group back on. Each kill 0 runs in a session of its own.",
             "script": "Tests/exsh/tests/bash_parity_own_group.exsh",
             "expect": "match_bash"
         },
@@ -2998,10 +2998,10 @@
             "id": "bash_parity_kill_new_job",
             "name": "A signal sent right after a job's start",
             "category": "parity",
-            "description": "It reaches the job, also when the shell has a trap for it: twelve times each for a command, a subshell, a group and a function.",
+            "description": "It reaches the job, also when the shell has a trap for it: twelve times each for a command, a subshell, a group, a function and every stage of a pipeline.",
             "script": "Tests/exsh/tests/bash_parity_kill_new_job.exsh",
             "expect": "runtime_ok",
-            "expected_stdout": "command: 0 lost\nsubshell: 0 lost\ngroup: 0 lost\nfunction: 0 lost"
+            "expected_stdout": "command: 0 lost\nsubshell: 0 lost\ngroup: 0 lost\nfunction: 0 lost\npipeline: 0 lost"
         },
         {
             "id": "bash_parity_read_limit",

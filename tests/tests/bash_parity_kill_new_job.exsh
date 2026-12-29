@@ -14,3 +14,13 @@ lost group
 f() { sleep 0.7; : ; }
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do f & kill -TERM $!; wait $!; [ $? = 143 ] || n=$((n+1)); done
 lost function
+# %+ is every stage. In the apps the first one could be missed, and it went on.
+d="${TMPDIR:-/tmp}/exsh-kill-new-job.$$"
+mkdir -p "$d"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    { sleep 0.7; echo > "$d/$i"; } | cat & kill -TERM %+; wait $!; [ $? = 143 ] || n=$((n+1))
+done
+sleep 1
+for f in "$d"/*; do [ ! -e "$f" ] || n=$((n+1)); done
+lost pipeline
+rm -rf "$d"
