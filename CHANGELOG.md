@@ -152,6 +152,8 @@ only. One entry per release that changes exsh.
   command line does.
 - iOS and Mac apps: `kill` says "No such process" when there is none. It gave another reason, as "Bad file
   descriptor". `wait` right behind the kill of a stopped job gives that signal, never the one that stopped it.
+- iOS and Mac apps: `timeout` ends its command at the limit also where that signal is ignored, as `INT` is for
+  what a script starts with `&`. A signal that came just as the command began ended it without its traps.
 - iOS and Mac apps: a signal for a script that `env`, `nohup`, `timeout`, `xargs` or `find -exec` runs
   reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
 - iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.
