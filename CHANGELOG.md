@@ -158,6 +158,9 @@ only. One entry per release that changes exsh.
   reaches its traps, and `kill -STOP` stops it. The signal ended it without them.
 - iOS and Mac apps: `kill`, a stop and Ctrl-C reach every stage of a pipeline that is just starting. The
   first one could go on, and one started by `eval`, `source` or a function could end the app.
+- iOS and Mac apps: a trap runs before the next command, also when the signal comes just as a job or a
+  subshell ends. It could run one command late. A script that signals its own group, itself included, while
+  jobs in it end could end the app.
 - iOS and Mac apps: `QUIT` ends a subshell, as elsewhere. It went on.
 - iOS and Mac apps: a tool whose reader has gone ends, as in `seq 9999999 | head -1`. Some went on for ever.
 - iOS and Mac apps: the last command of a pipeline keeps the terminal while the ones before it start. `stty`
