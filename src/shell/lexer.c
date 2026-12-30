@@ -481,6 +481,27 @@ static bool doubleBracketWordEnds(const ShellLexer *lexer, int c, int *regexDept
            c == '(' || c == ')' || c == '&' || c == '|' || c == '<' || c == '>' || c == ';';
 }
 
+/* Whether the next word may be an assignment: the first of a command, or one behind others. */
+static bool lexerMayAssign(const ShellLexer *lexer) {
+    return !lexer->dbracket && (lexer->rule_mask & SHELL_LEXER_RULE_7) != 0 &&
+           ((lexer->rule_mask & SHELL_LEXER_RULE_1) != 0 || lexer->after_assignment);
+}
+
+/* At the `[` of a word that began with a name: the offset past the subscript of `a[i + 1]=x`, which is
+ * part of the word with all that is in it, or 0 if no assignment to an element is written there. */
+static size_t lexerElementSubscriptStop(const ShellLexer *lexer, const char *word, size_t word_len) {
+    size_t name_len = 0;
+    if (!lexerMayAssign(lexer) || !consumeShellIdentifier(word, word_len, &name_len, false) || name_len != word_len) {
+        return 0;
+    }
+    size_t stop = shellScanSubscript(lexer->src, lexer->length, lexer->pos + 1);
+    if (stop == SHELL_SCAN_UNTERMINATED || stop >= lexer->length) {
+        return 0;
+    }
+    bool adds = lexer->src[stop] == '+' && stop + 1 < lexer->length && lexer->src[stop + 1] == '=';
+    return adds || lexer->src[stop] == '=' ? stop : 0;
+}
+
 static ShellToken scanWord(ShellLexer *lexer) {
     bool singleQuoted = false;
     bool doubleQuoted = false;
@@ -504,6 +525,7 @@ static ShellToken scanWord(ShellLexer *lexer) {
     int extglobDepth = 0;
 
     size_t firstUnquotedEq = (size_t)-1;
+    size_t subscriptStop = 0;
 
     char *buffer = NULL;
     size_t bufLen = 0;
@@ -514,8 +536,13 @@ static ShellToken scanWord(ShellLexer *lexer) {
         if (c == EOF) {
             break;
         }
+        if (c == '[' && bufLen > 0 && subscriptStop == 0 && firstUnquotedEq == (size_t)-1 && !singleQuoted &&
+            !doubleQuoted && !inBacktick) {
+            subscriptStop = lexerElementSubscriptStop(lexer, buffer, bufLen);
+        }
+        const bool inSubscript = lexer->pos < subscriptStop;
         /* <(cmd) and >(cmd) are words, and the text inside stays raw until they run. */
-        if ((c == '<' || c == '>') && !singleQuoted && !doubleQuoted && !inBacktick && !lexer->dbracket &&
+        if ((c == '<' || c == '>') && !inSubscript && !singleQuoted && !doubleQuoted && !inBacktick &&
             lexer->pos + 1 < lexer->length && lexer->src[lexer->pos + 1] == '(') {
             size_t stop = shellScanDollarParen(lexer->src, lexer->length, lexer->pos + 2);
             if (stop == SHELL_SCAN_UNTERMINATED) {
@@ -535,11 +562,13 @@ static ShellToken scanWord(ShellLexer *lexer) {
         bool startingArrayLiteral = false;
         /* An extended pattern is part of the word, parentheses, bars, spaces and all. With nothing in
          * its parentheses it is one only where no function can be defined, as `f+()` defines one. */
-        bool opensExtglob = extglobDepth == 0 && c == '(' && bufLen > 0 && !singleQuoted && !doubleQuoted &&
+        bool opensExtglob = !inSubscript && extglobDepth == 0 && c == '(' && bufLen > 0 && !singleQuoted && !doubleQuoted &&
                             !inBacktick && strchr("@?*+!", buffer[bufLen - 1]) && lexer->pos + 1 < lexer->length &&
                             (lexer->src[lexer->pos + 1] != ')' || lexer->dbracket ||
                              (lexer->rule_mask & SHELL_LEXER_RULE_4) != 0) && !inArrayLiteral;
-        if (opensExtglob) {
+        if (inSubscript) {
+            /* Blanks and operators are part of the word. */
+        } else if (opensExtglob) {
             extglobDepth = 1;
         } else if (extglobDepth > 0 && !singleQuoted && !doubleQuoted) {
             if (c == '(') {
@@ -781,7 +810,7 @@ static ShellToken scanWord(ShellLexer *lexer) {
             free(buffer);
             return makeErrorToken(lexer, "Out of memory while scanning word");
         }
-        if (firstUnquotedEq == (size_t)-1 && c == '=' && !singleQuoted && !doubleQuoted && !inBacktick &&
+        if (firstUnquotedEq == (size_t)-1 && c == '=' && !inSubscript && !singleQuoted && !doubleQuoted && !inBacktick &&
             !escapedChar) {
             firstUnquotedEq = bufLen - 1;
         }
@@ -848,7 +877,7 @@ static ShellToken scanWord(ShellLexer *lexer) {
         if (nameEnd > 1 && tok.lexeme[nameEnd - 1] == '+') {
             nameEnd--; /* x+=2 */
         }
-        if (isValidNameLexeme(tok.lexeme, nameEnd)) {
+        if (subscriptStop > 0 || isValidNameLexeme(tok.lexeme, nameEnd)) {
             tok.assignment_candidate = true;
             if (!tok.reserved_candidate) {
                 tok.type = SHELL_TOKEN_ASSIGNMENT_WORD;
@@ -863,6 +892,7 @@ static ShellToken scanWord(ShellLexer *lexer) {
     }
 
     lexer->open_literal_parens += literalParenDepth;
+    lexer->after_assignment = lexerMayAssign(lexer) && tok.assignment_candidate;
     return tok;
 }
 
@@ -885,10 +915,10 @@ void shellInitLexer(ShellLexer *lexer, const char *source) {
     gLexerScanTooDeep = false;
     lexer->token_start = 0;
     lexer->final_newline_given = false;
-    lexer->rparen_closes = false;
     lexer->open_literal_parens = 0;
     lexer->dbracket = false;
     lexer->dbracket_regex = false;
+    lexer->after_assignment = false;
 }
 
 void shellFreeToken(ShellToken *token) {
@@ -944,7 +974,8 @@ static ShellToken scanDoubleBracketToken(ShellLexer *lexer) {
     }
     lexer->token_start = lexer->pos;
     bool regex = lexer->dbracket_regex;
-    if (!regex || (c != '(' && c != '|')) {
+    const bool substitution = (c == '<' || c == '>') && lexer->pos + 1 < lexer->length && lexer->src[lexer->pos + 1] == '(';
+    if (!substitution && (!regex || (c != '(' && c != '|'))) {
         size_t rest = lexer->length - lexer->pos;
         const char *at = lexer->src + lexer->pos;
         if (rest >= 2 && (memcmp(at, "&&", 2) == 0 || memcmp(at, "||", 2) == 0)) {

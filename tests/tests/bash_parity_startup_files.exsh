@@ -1,5 +1,6 @@
 #!/usr/bin/env exsh
 # -l reads ~/.profile, -i the file --rcfile names, and neither is read without being asked for.
+# A script may have any name: `testjobs` was once a test inside the shell.
 d=$PWD/startup_files.$$
 rm -rf "$d"
 mkdir "$d" || exit 1
@@ -22,6 +23,9 @@ hi there'
 echo '. ./s' | HOME=$d "$BASH" --rcfile rc -i 2> /dev/null; echo "rc=$?"
 echo 'exit 7' >> .profile
 r -l s
+cp s testjobs
+r testjobs a
+r --rcfile
 
 cd ..
 rm -rf "$d"

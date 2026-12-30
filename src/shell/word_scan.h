@@ -62,6 +62,32 @@ SHELL_SCAN_FN size_t shellScanBacktick(const char *s, size_t len, size_t i) {
     return i < len ? i + 1 : SHELL_SCAN_UNTERMINATED;
 }
 
+/* What follows \u (up to 4 hexadecimal digits) or \U (up to 8), written to out as UTF-8: up to 6 bytes. Returns the
+ * offset past the digits, which is `i` when there are none. */
+SHELL_SCAN_FN size_t shellScanUnicode(const char *s, size_t len, size_t i, size_t most, char *out, size_t *out_len) {
+    const size_t start = i;
+    uint32_t value = 0;
+    while (i < len && i - start < most && s[i] && strchr("0123456789abcdefABCDEF", s[i])) {
+        const char d = s[i++];
+        value = value * 16 + (uint32_t)(d <= '9' ? d - '0' : (d | 0x20) - 'a' + 10);
+    }
+    size_t n = 0;
+    if (i > start && value < 0x80) {
+        out[n++] = (char)value;
+    } else if (i > start && value <= 0x7fffffff) {
+        int more = 1;
+        while (value >> (5 * more + 6)) {
+            more++;
+        }
+        out[n++] = (char)((0xffu << (7 - more)) | (value >> (6 * more)));
+        while (more-- > 0) {
+            out[n++] = (char)(0x80 | ((value >> (6 * more)) & 0x3f));
+        }
+    }
+    *out_len = n;
+    return i;
+}
+
 /* The body of $'...', from just past the opening quote. Writes the decoded bytes to out
  * when given (it needs len - i bytes) and returns the offset past the closing quote. A
  * NUL ends the string; the rest of the quotes is still read. */
@@ -101,6 +127,23 @@ SHELL_SCAN_FN size_t shellScanAnsiC(const char *s, size_t len, size_t i, char *o
                         value = 'x';
                     }
                     break;
+                }
+                case 'u':
+                case 'U': {
+                    char bytes[6];
+                    size_t count = 0;
+                    const size_t behind = shellScanUnicode(s, len, i, esc == 'u' ? 4 : 8, bytes, &count);
+                    if (behind == i) {
+                        keep_backslash = true;
+                        value = esc;
+                        break;
+                    }
+                    i = behind;
+                    stopped = stopped || (count == 1 && !bytes[0]);
+                    for (size_t k = 0; out && !stopped && k < count; ++k) {
+                        out[n++] = bytes[k];
+                    }
+                    continue;
                 }
                 case 'c':
                     if (i < len) {
@@ -419,6 +462,39 @@ done:
     return end;
 }
 
+/* From behind the `[` of NAME[SUBSCRIPT]: past the `]` that closes it. */
+SHELL_SCAN_FN size_t shellScanSubscriptIn(ShellScan *scan, size_t i) {
+    const char *s = scan->s;
+    size_t len = scan->len;
+    int depth = 1;
+    while (i < len) {
+        char c = s[i];
+        if (c == ']') {
+            i++;
+            if (--depth == 0) {
+                return i;
+            }
+        } else if (c == '\\') {
+            i += 2;
+        } else if (c == '\'') {
+            i = shellScanSingleQuoted(s, len, i + 1);
+        } else if (c == '"') {
+            i = shellScanDoubleQuotedIn(scan, i + 1);
+        } else if (c == '`') {
+            i = shellScanBacktick(s, len, i + 1);
+        } else if (c == '$') {
+            i = shellScanDollarIn(scan, i, false);
+        } else {
+            depth += c == '[' ? 1 : 0;
+            i++;
+        }
+        if (i == SHELL_SCAN_UNTERMINATED) {
+            return i;
+        }
+    }
+    return SHELL_SCAN_UNTERMINATED;
+}
+
 /* What everything outside this file calls: a reading of its own each. */
 SHELL_SCAN_FN size_t shellScanDone(ShellScan *scan, size_t end) {
     free(scan->ends);
@@ -451,6 +527,11 @@ SHELL_SCAN_FN size_t shellScanDollar(const char *s, size_t len, size_t i, bool i
 SHELL_SCAN_FN size_t shellScanDoubleQuoted(const char *s, size_t len, size_t i) {
     ShellScan scan = {s, len, NULL, 0, false};
     return shellScanDone(&scan, shellScanDoubleQuotedIn(&scan, i));
+}
+
+SHELL_SCAN_FN size_t shellScanSubscript(const char *s, size_t len, size_t i) {
+    ShellScan scan = {s, len, NULL, 0, false};
+    return shellScanDone(&scan, shellScanSubscriptIn(&scan, i));
 }
 
 #endif /* SHELL_WORD_SCAN_H */

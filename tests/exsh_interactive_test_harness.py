@@ -950,6 +950,25 @@ def scenario_utf8_completion(shell: PtyShell) -> tuple[bool, str]:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def scenario_tilde_completion(shell: PtyShell) -> tuple[bool, str]:
+    folder = _new_marker_path("tilde_complete").with_suffix("")
+    (folder / "sub").mkdir(parents=True)
+    marker = _new_marker_path("tilde_complete_out")
+    try:
+        (folder / "name").write_text("")
+        shell.send_line(f"cd {_shell_path(folder)}; HOME=$PWD; cd - > /dev/null")
+        # What the line became, given to printf by keys that go to its two ends.
+        for typed, want in [("cat ~/na", "cat ~/name "), ("cat ~/su", "cat ~/sub/"), ("cat ~", "cat ~"),
+                            ("cd ~/", "cd ~/sub/"), ("cd ~/na", "cd ~/na")]:
+            data = typed.encode() + b"\t\x01printf %s '\x05' " + f"> {_shell_path(marker)}\r".encode()
+            got = _line_writes(shell, data, marker)
+            if got != want.encode():
+                return False, f"Tab made {got!r} of {typed!r}, not {want!r}"
+        return True, ""
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def scenario_utf8_meta_keys(shell: PtyShell) -> tuple[bool, str]:
     ok, reason = _utf8_ready(shell)
     if not ok:
@@ -1696,7 +1715,7 @@ def scenario_ctrl_c_interrupts_pascal_readkey_frontend(shell: PtyShell) -> tuple
     shell.send_line(f"touch {_shell_path(marker)}")
     if not prompt or not shell.wait_for_path(marker, timeout=2.5):
         return False, "Ctrl-C did not return control to shell for DiceGame"
-    if "VM execution Failed" in shell.tail():
+    if "[Error Location]" in shell.tail():
         return False, "DiceGame Ctrl-C triggered VM runtime failure"
     _unlink_if_exists(marker)
     return True, "DiceGame interrupted by Ctrl-C without VM failure"
@@ -3521,6 +3540,12 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_line_wrap_utf8_completion",
         name="Completion matches a prefix beyond ASCII",
         run=scenario_utf8_completion,
+        env={"PS1": "p> "},
+    ),
+    Scenario(
+        test_id="interactive_tilde_completion",
+        name="Tab completes names behind ~/, which stays in the line, and only folders for cd",
+        run=scenario_tilde_completion,
         env={"PS1": "p> "},
     ),
     Scenario(

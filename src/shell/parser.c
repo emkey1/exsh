@@ -23,8 +23,6 @@ static PSCAL_THREAD_LOCAL bool gParserScanTooDeep = false;
 #define RULE_MASK_FUNCTION_NAME (SHELL_LEXER_RULE_8 | SHELL_LEXER_RULE_1)
 #define RULE_MASK_FUNCTION_BODY (SHELL_LEXER_RULE_9)
 
-#define STRUCTURAL_CLOSER_RPAREN (1u << 0)
-#define STRUCTURAL_CLOSER_RBRACE (1u << 1)
 
 typedef struct {
     ShellRedirection *redir;
@@ -50,7 +48,6 @@ static bool parserWordArrayAppend(ShellWordArray *array, ShellWord *word);
 static void parserWordArrayFree(ShellWordArray *array);
 
 static void parserScheduleRuleMask(ShellParser *parser, unsigned int mask);
-static unsigned int parserStructuralCloserBit(ShellTokenType type);
 static void shellParserAdvance(ShellParser *parser);
 static void shellParserConsume(ShellParser *parser, ShellTokenType type);
 static bool shellParserCheck(const ShellParser *parser, ShellTokenType type);
@@ -294,22 +291,6 @@ static void parserScheduleRuleMask(ShellParser *parser, unsigned int mask) {
     parser->next_rule_mask = mask;
 }
 
-static unsigned int parserStructuralCloserBit(ShellTokenType type) {
-    switch (type) {
-        case SHELL_TOKEN_RPAREN:
-            return STRUCTURAL_CLOSER_RPAREN;
-        case SHELL_TOKEN_RBRACE:
-            return STRUCTURAL_CLOSER_RBRACE;
-        default:
-            return 0u;
-    }
-}
-
-static void parserSetStructuralClosers(ShellParser *parser, unsigned int mask) {
-    parser->structural_closer_mask = mask;
-    parser->lexer.rparen_closes = (mask & STRUCTURAL_CLOSER_RPAREN) != 0;
-}
-
 static void applyLexicalRules(ShellToken *token) {
     if (!token) {
         return;
@@ -321,6 +302,12 @@ static void applyLexicalRules(ShellToken *token) {
     bool treat_as_function_name = (mask & SHELL_LEXER_RULE_8) != 0;
     bool force_word_context = (mask & (SHELL_LEXER_RULE_2 | SHELL_LEXER_RULE_3 | SHELL_LEXER_RULE_4 |
                                       SHELL_LEXER_RULE_9)) != 0;
+
+    /* A lone { or } opens or closes something only where a command may begin (below). Elsewhere it is a
+     * word: `echo }`, `case { in {)`. */
+    if (token->type == SHELL_TOKEN_LBRACE || token->type == SHELL_TOKEN_RBRACE) {
+        token->type = SHELL_TOKEN_WORD;
+    }
 
     if (force_word_context && token->reserved_candidate) {
         token->type = SHELL_TOKEN_WORD;
@@ -354,8 +341,6 @@ static void applyLexicalRules(ShellToken *token) {
         }
         if (structural != SHELL_TOKEN_ERROR) {
             token->type = structural;
-            token->base_type = structural;
-            token->reserved_type = structural;
         }
     }
 }
@@ -1388,16 +1373,6 @@ static ShellCommand *parseSimpleCommand(ShellParser *parser) {
         conditional = true;
     }
     while (!parser->had_error) {
-        if (parser->current.type == SHELL_TOKEN_WORD && parser->current.lexeme && parser->current.length == 1) {
-            char ch = parser->current.lexeme[0];
-            bool treat_as_closer = ch == '}' && (parser->structural_closer_mask & STRUCTURAL_CLOSER_RBRACE);
-            if (treat_as_closer && !parser->current.single_quoted && !parser->current.double_quoted) {
-                parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
-                if (parser->current.type == SHELL_TOKEN_RBRACE) {
-                    break;
-                }
-            }
-        }
         if (parser->current.type == SHELL_TOKEN_WORD || parser->current.type == SHELL_TOKEN_ASSIGNMENT_WORD ||
             parser->current.type == SHELL_TOKEN_NAME || parser->current.type == SHELL_TOKEN_PARAMETER) {
             if (conditional) {
@@ -1553,14 +1528,8 @@ static ShellProgram *parseCompoundListUntil(ShellParser *parser, ShellTokenType 
     if (!parser) {
         return NULL;
     }
-    unsigned int saved_closer_mask = parser->structural_closer_mask;
-    parserSetStructuralClosers(parser, saved_closer_mask | parserStructuralCloserBit(terminator1) |
-                                           parserStructuralCloserBit(terminator2) |
-                                           parserStructuralCloserBit(terminator3));
-
     ShellProgram *program = shellCreateProgram();
     if (!program) {
-        parserSetStructuralClosers(parser, saved_closer_mask);
         return NULL;
     }
     parseLinebreak(parser);
@@ -1582,7 +1551,6 @@ static ShellProgram *parseCompoundListUntil(ShellParser *parser, ShellTokenType 
         parseLinebreak(parser);
         parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
     }
-    parserSetStructuralClosers(parser, saved_closer_mask);
     return program;
 }
 
@@ -1694,6 +1662,21 @@ static ShellCommand *parseWhileClause(ShellParser *parser, bool is_until) {
     return command;
 }
 
+/* The body of a `for` loop: do ... done, or { ... }, which bash takes too but doesn't tell of. */
+static ShellProgram *parseForBody(ShellParser *parser, bool may_be_braces) {
+    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
+    const bool braces = may_be_braces && parser->current.type == SHELL_TOKEN_LBRACE;
+    const ShellTokenType end = braces ? SHELL_TOKEN_RBRACE : SHELL_TOKEN_DONE;
+    parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
+    shellParserConsume(parser, braces ? SHELL_TOKEN_LBRACE : SHELL_TOKEN_DO);
+    parseLinebreak(parser);
+    ShellProgram *body = parseCompoundListUntil(parser, end, SHELL_TOKEN_EOF, SHELL_TOKEN_EOF);
+    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
+    parserRequireCommand(parser, body);
+    shellParserConsume(parser, end);
+    return body;
+}
+
 static ShellCommand *parseCStyleForClause(ShellParser *parser, int line, int column) {
     if (!parser) {
         return NULL;
@@ -1723,14 +1706,7 @@ static ShellCommand *parseCStyleForClause(ShellParser *parser, int line, int col
         shellParserAdvance(parser);
         parseLinebreak(parser);
     }
-    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
-    parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
-    shellParserConsume(parser, SHELL_TOKEN_DO);
-    parseLinebreak(parser);
-    ShellProgram *body = parseCompoundListUntil(parser, SHELL_TOKEN_DONE, SHELL_TOKEN_EOF, SHELL_TOKEN_EOF);
-    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
-    parserRequireCommand(parser, body);
-    shellParserConsume(parser, SHELL_TOKEN_DONE);
+    ShellProgram *body = parseForBody(parser, true);
 
     ShellLoop *loop = shellCreateCStyleForLoop(init, cond, update, body);
     free(init);
@@ -1775,7 +1751,6 @@ static ShellCommand *parseForClause(ShellParser *parser) {
     free(name_text);
     shellParserAdvance(parser);
 
-    ShellProgram *body = NULL;
     ShellWordArray value_words;
     parserWordArrayInit(&value_words);
 
@@ -1812,20 +1787,15 @@ static ShellCommand *parseForClause(ShellParser *parser) {
         }
     }
 
+    /* `do` may follow the name at once, `{` only after a separator. */
+    const bool separated = parser->previous.type == SHELL_TOKEN_NEWLINE ||
+                           parser->current.type == SHELL_TOKEN_SEMICOLON || parser->current.type == SHELL_TOKEN_NEWLINE;
     if (parser->current.type == SHELL_TOKEN_SEMICOLON || parser->current.type == SHELL_TOKEN_NEWLINE) {
         parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
         shellParserAdvance(parser);
         parseLinebreak(parser);
     }
-
-    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
-    parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
-    shellParserConsume(parser, SHELL_TOKEN_DO);
-    parseLinebreak(parser);
-    body = parseCompoundListUntil(parser, SHELL_TOKEN_DONE, SHELL_TOKEN_EOF, SHELL_TOKEN_EOF);
-    parserReclassifyCurrentToken(parser, RULE_MASK_COMMAND_START);
-    parserRequireCommand(parser, body);
-    shellParserConsume(parser, SHELL_TOKEN_DONE);
+    ShellProgram *body = parseForBody(parser, separated);
 
     ShellLoop *loop = shellCreateForLoop(name_word, &value_words, body);
     if (!loop) {

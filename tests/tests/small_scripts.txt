@@ -1,0 +1,4024 @@
+# What these scripts print in bash 5.2. tools/small_scripts.py runs them; its head describes the form.
+
+# Traces: set -x, PS4
+
+$ set -x; for i in 1 2; do :; done; case a in a) :;; esac
+| + for i in 1 2
+| + :
+| + for i in 1 2
+| + :
+| + case a in
+| + :
+
+$ set -x; eval 'echo $(echo a)'
+| + eval 'echo $(echo a)'
+| +++ echo a
+| ++ echo a
+| a
+
+$ set -x; i=1; a[i + 1]=x; k=z; declare -A m; m[$k q]=1; a[$i]+=y; b=(1 2); b+=(3)
+| + i=1
+| + a[i + 1]=x
+| + k=z
+| + declare -A m
+| + m[$k q]=1
+| + a[$i]+=y
+| + b=(1 2)
+| + b+=(3)
+
+$ PS4='+$LINENO: '; set -x; echo hi
+> echo ho
+| +1: echo hi
+| hi
+| +2: echo ho
+| ho
+
+$ PS4='+${FUNCNAME[0]:-main}> '; f() { echo in; }; set -x; f; echo out
+| +main> f
+| +f> echo in
+| in
+| +main> echo out
+| out
+
+$ set -x; echo $(echo a $(echo b)); x=$(echo c); (echo d); echo e | cat
+| +++ echo b
+| ++ echo a b
+| + echo a b
+| a b
+| ++ echo c
+| + x=c
+| + echo d
+| d
+| + echo e
+| + cat
+| e
+
+$ PS4='$(echo q)$x '; x=1; set -x; echo a; x=2; echo b
+| q1 echo a
+| a
+| q1 x=2
+| q2 echo b
+| b
+
+$ set -x; for i in 1 2; do echo $i; done; case a in a) echo A;; esac; while false; do :; done; if true; then echo t; fi; ((1+1)); let x=1; f() { echo $1; }; f z
+| + for i in 1 2
+| + echo 1
+| 1
+| + for i in 1 2
+| + echo 2
+| 2
+| + case a in
+| + echo A
+| A
+| + false
+| + true
+| + echo t
+| t
+| + (( 1+1 ))
+| + let x=1
+| + f z
+| + echo z
+| z
+
+$ PS4="abc "; set -x; echo $(echo a); echo "`echo b $(echo c)`"
+| aabc echo a
+| abc echo a
+| a
+| aaabc echo c
+| aabc echo b c
+| abc echo 'b c'
+| b c
+
+$ PS4="é "; set -x; echo $(echo a)
+| éé echo a
+| é echo a
+| a
+
+$ PS4='$(echo q; false) '; set -x; false; echo $?; true; echo $?
+| q false
+| q echo 1
+| 1
+| q true
+| q echo 0
+| 0
+
+$ PS4='+${LINENO} ${BASH_SOURCE}: '; set -x
+> echo a
+> f() { echo b
+> [[ a == a ]]; }
+> f
+| +2 s.sh: echo a
+| a
+| +5 s.sh: f
+| +3 s.sh: echo b
+| b
+| +4 s.sh: [[ a == a ]]
+
+$ set -- p 'q r'; set -x; for i; do :; done; for i in "$@" $# 'x'y; do break; done; for ((;;)); do break; done
+| + for i in "$@"
+| + :
+| + for i in "$@"
+| + :
+| + for i in "$@" $# 'x'y
+| + break
+| + (( 1 ))
+| + (( 1 ))
+| + break
+
+$ set -x; a=(1 "b c" $x); a+=(4); a[5]=7; a[1+1]+=8; b="x y"; c=$b; c+=z; c+=$b; local=3; x=1 y=2 true "q r"; y= ; z="" true; a[0]='p q'; s=~; e=
+| + a=(1 "b c" $x)
+| + a+=(4)
+| + a[5]=7
+| + a[1+1]+=8
+| + b='x y'
+| + c='x y'
+| + c+=z
+| + c+='x y'
+| + local=3
+| + x=1
+| + y=2
+| + true 'q r'
+| + y=
+| + z=
+| + true
+| + a[0]='p q'
+| + s=DIR
+| + e=
+
+$ set -x; x=a; e=; p='a*'; [[ $x == a && -n $x || ! -z $x ]]; [[ ! ( $x == b ) ]]; [[ $x ]]; [[ ! $x ]]; [[ -v x ]]; [[ $x == "a*" ]]; [[ $x == $p ]]; [[ $x == a* ]]; [[ $x != "$p"* ]]; [[ $x =~ a.b ]]; [[ $x =~ "a.b" ]]; [[ $e == "$x" ]]; [[ -z $e ]]; [[ $e < $x ]]; [[ 3 -eq x+4 ]]; [[ -f "/no such" ]]; [[ a == b && c == d ]]; [[ -v m[a] ]]
+| + x=a
+| + e=
+| + p='a*'
+| + [[ a == a ]]
+| + [[ -n a ]]
+| + [[ a == b ]]
+| + [[ -n a ]]
+| + [[ ! -n a ]]
+| + [[ -v x ]]
+| + [[ a == \a\* ]]
+| + [[ a == a* ]]
+| + [[ a == a* ]]
+| + [[ a != \a\** ]]
+| + [[ a =~ a.b ]]
+| + [[ a =~ a\.b ]]
+| + [[ '' == \a ]]
+| + [[ -z '' ]]
+| + [[ '' < a ]]
+| + [[ 3 -eq x+4 ]]
+| + [[ -f /no such ]]
+| + [[ a == b ]]
+| + [[ -v m[a] ]]
+[1]
+
+$ f() { local x=5; set -x; x+=1; [[ $x -gt 5 ]] && echo big; set +x; }; f; echo "[$-]" | tr -d s
+| + x+=1
+| + [[ 51 -gt 5 ]]
+| + echo big
+| big
+| + set +x
+| [hB]
+
+$ set -x; echo a > /dev/null; { [[ a == b ]]; } 2> tr; cat tr; [[ $(echo q) == q ]] 2>> tr; cat tr
+| + echo a
+| + cat tr
+| + [[ a == b ]]
+| + cat tr
+| + [[ a == b ]]
+| ++ echo q
+| + [[ q == q ]]
+
+$ set -x; trap "echo m" EXIT; f() { exit 3; }; f
+| + trap 'echo m' EXIT
+| + f
+| + exit 3
+| + echo m
+| m
+[3]
+
+$ set -x; trap "echo m" EXIT; eval 'exit 3'
+| + trap 'echo m' EXIT
+| + eval 'exit 3'
+| ++ exit 3
+| + echo m
+| m
+[3]
+
+$ set -x; trap "echo m; echo n" EXIT; exit
+| + trap 'echo m; echo n' EXIT
+| + exit
+| + echo m
+| m
+| + echo n
+| n
+
+$ set -x; trap "echo e" ERR; false; trap "echo d" DEBUG; true; trap - DEBUG
+| + trap 'echo e' ERR
+| + false
+| ++ echo e
+| e
+| + trap 'echo d' DEBUG
+| ++ echo d
+| d
+| + true
+| ++ echo d
+| d
+| + trap - DEBUG
+
+$ set -x; f() { trap "echo r" RETURN; }; f; trap - RETURN
+| + f
+| + trap 'echo r' RETURN
+| ++ echo r
+| r
+| + trap - RETURN
+
+# [[ ]]
+
+$ shopt -s nocasematch; [[ ABC == abc ]] && echo same; case ABC in abc) echo cx;; esac; [[ ABC =~ b ]] && echo re
+| same
+| cx
+| re
+
+$ a=(1 2 3); [[ -v a[1] ]] && echo set; [[ -v a[7] ]] || echo unset
+| set
+| unset
+
+$ [[ a < b ]] && [[ a.txt == *.txt ]] && [[ abc =~ ^a(b)c$ ]] && echo ${BASH_REMATCH[1]}
+| b
+
+$ shopt -s nocasematch; [[ ABC =~ ^abc$ ]] && echo re; [[ ABC == abc ]] && echo eq; x=ABC; echo ${x#ab} ${x/b/-}
+| re
+| eq
+| ABC A-C
+
+$ declare -A m=([k]=); [[ -v m[k] ]] && echo yk; [[ -v m[z] ]] || echo nz
+| yk
+| nz
+
+$ IFS=-; set -- a b; case $* in a-b) echo dash;; "a b") echo blank;; esac; [[ $* == a-b ]] && echo dash2
+| dash
+| dash2
+
+$ set -u; [[ -z $(echo $nope) ]] && echo yes
+| s.sh: line 1: nope: unbound variable
+| yes
+
+$ IFS=-; set -- a b; x=$(echo $*); echo "$x"; x=`echo $*`; echo "$x"; [[ $(echo $*) == 'a b' ]] && echo blank
+| a b
+| a b
+| blank
+
+$ shopt -s nocasematch; x=ABCabc; echo ${x/b/-} ${x//b/-} ${x#ab} ${x/%c/-}; [[ ABC =~ B ]] && echo ${BASH_REMATCH[0]}; [[ straße == STRASSE ]] || echo no
+| A-Cabc A-Ca-c ABCabc ABCab-
+| B
+| no
+
+$ IFS=-; set -- a b; x='a b'; echo "${x#$@}" "${x#"$@"}" "${x#"$*"}"; [[ $x == $@ ]] && echo at; [[ $x == "$@" ]] && echo atq; [[ a-b =~ ^$*$ ]] && echo re
+|   a b
+| at
+| atq
+| re
+
+$ [[ -v x[1] ]]; echo $?; x=(1 2); [[ -v x[1] ]]; echo $?; [[ -v x[-1] ]]; echo $?; [[ -v x[@] ]]; echo $?; [[ -v x[5-4] ]]; echo $?; [[ -v x["1"] ]]; echo $?; [[ -v 'x[0]' ]]; echo $?; y=1; [[ -v y[0] ]]; echo $?; [[ -v y[1] ]]; echo $?
+| 1
+| 0
+| 0
+| 0
+| 0
+| 0
+| 0
+| 0
+| 1
+
+$ declare -A h=([a b]=1 [c]=); [[ -v h[c] ]]; echo $?; k='a b'; [[ -v h[$k] ]]; echo $?; [ -v "h[$k]" ]; echo $?; [[ -v h['a b'] ]]; echo $?; [[ -v h ]]; echo $?; [[ -v h[0] ]]; echo $?; test -v 'h[c]' && echo t
+| 0
+| 0
+| 0
+| 0
+| 1
+| 1
+| t
+
+$ declare -A h=([a]=1); echo ${h-unset} "${h+set}"; [ -v h ]; echo $?; a=([3]=x); echo ${a-unset} "${a+set}"; [ -v a ]; echo $?; [[ -n ${h-x} ]] && echo n; set -u; echo $h; echo after
+| unset 
+| 1
+| unset 
+| 1
+| n
+| s.sh: line 1: h: unbound variable
+[1]
+
+$ declare -A m; for k in 'a=b' 'x]y' "it's" '"q"' 'a b' '$x' 'b\\s' '*' '1+1'; do m["$k"]=v; m[$k]+=w; echo "${#m[@]} <${m["$k"]}>"; done; for k in "${!m[@]}"; do [[ -n ${m[$k]} ]] || echo "lost $k"; done
+| 1 <vw>
+| 2 <vw>
+| 3 <vw>
+| 4 <vw>
+| 5 <vw>
+| 6 <vw>
+| 7 <vw>
+| 8 <vw>
+| 9 <vw>
+
+$ declare -A m; k='a=b'; m[$k]=1; unset 'm[$k]'; echo ${#m[@]}; m[$k]=2; unset "m[a=b]"; echo ${#m[@]}; m[x]=1; [[ -v m[x] ]] && echo set
+| 0
+| 0
+| set
+
+$ declare -A m; m[k]=1; [[ -v m[] ]]; echo $?; echo "${m[]}"
+> echo "next $?"; e=; echo "${m[$e]}"
+> echo "next $?"
+| 1
+| s.sh: line 1: ${m[]}: bad substitution
+| next 1
+| s.sh: line 2: m: bad array subscript
+|
+| next 0
+
+$ declare x; echo "[${x-unset}]"; declare -p x; declare -i n; echo "[${n-unset}]"; declare -p n; [[ -v n ]]; echo $?; n=2+2; echo $n; readonly z; echo "[${z-unset}]"; declare -p z; z=1; echo no
+| [unset]
+| declare -- x
+| [unset]
+| declare -i n
+| 1
+| 4
+| [unset]
+| declare -r z
+| s.sh: line 1: z: readonly variable
+[1]
+
+$ k='$(echo RUN >&2)'; declare -A m; declare "m[$k]=3"; declare -p m; echo $?
+> unset "m[$k]"; declare -p m
+> m[$k]=4; unset 'm[$k]'; declare -p m
+> m[$k]=5; [[ -v m[$k] ]]; echo $?
+> test -v "m[$k]"; echo $?
+> read "m[$k]" <<< z; declare -p m
+> printf -v "m[$k]" q; declare -p m
+| RUN
+| s.sh: line 1: m[$(echo RUN >&2)]: bad array subscript
+| declare -A m
+| 0
+| RUN
+| s.sh: line 2: unset: [$(echo RUN >&2)]: bad array subscript
+| declare -A m
+| declare -A m=()
+| 0
+| RUN
+| s.sh: line 5: m: bad array subscript
+| 1
+| RUN
+| s.sh: line 6: m[$(echo RUN >&2)]: bad array subscript
+| declare -A m=(["\$(echo RUN >&2)"]="5" )
+| RUN
+| s.sh: line 7: m[$(echo RUN >&2)]: bad array subscript
+| declare -A m=(["\$(echo RUN >&2)"]="5" )
+
+$ declare -A m; m[x]=1; declare -A m2; for k in "${!m[@]}"; do m2[$k]=${m[$k]}; done; declare -p m2; [[ ${m2[x]} == 1 ]] && echo same; [ -n "${m2[y]+set}" ] || echo none
+| declare -A m2=([x]="1" )
+| same
+| none
+
+$ k='$(echo RUN >&2)'; declare -A m; m[$k]=5; m[a]=1; m['$j']=3; j=a; [[ -v m[$k] ]]; echo $?; [[ -v "m[$k]" ]]; echo $?; [[ -v m["$k"] ]]; echo $?; [[ -v 'm[$k]' ]]; echo $?; r='m[$(echo RUN >&2)]'; [[ -v $r ]]; echo $?
+| 0
+| 0
+| 0
+| 0
+| RUN
+| s.sh: line 1: m: bad array subscript
+| 1
+
+$ declare -A m=([a]=1 ['$j']=3); j=a; [[ -v m[$j] ]]; echo $?; [[ -v "m[a]" ]]; echo $?; [[ -v m\[a\] ]]; echo $?; n=m; [[ -v $n[a] ]]; echo $?; [[ -v ${n}[$j] ]]; echo $?; [[ -v "$n"[b] ]]; echo $?; r='m[$j]'; [[ -v $r ]]; echo $?
+| 0
+| 0
+| 0
+| 0
+| 0
+| 1
+| 0
+
+$ a=(1 2); i=1; [[ -v a[i] ]]; echo $?; [[ -v "a[$i]" ]]; echo $?; [[ -v 'a[$i]' ]]; echo $?; [[ -v a["$i"] ]]; echo $?; [[ -v a[5] ]]; echo $?; [[ -v a[-1] ]]; echo $?; [[ -v a[@] ]]; echo $?; [[ -v a[*] ]]; echo $?
+| 0
+| 0
+| 0
+| 0
+| 1
+| 0
+| 0
+| 0
+
+$ i='$(echo RUNI >&2; echo 1)'; a=(1 2); [[ -v a[$i] ]]; echo $?
+> echo "next $?"
+| s.sh: line 1: $(echo RUNI >&2; echo 1): syntax error: operand expected (error token is "$(echo RUNI >&2; echo 1)")
+| next 1
+
+$ declare -A m; q='a"b'; m[$q]=1; q2="c'd"; m[$q2]=2; q3='e]f'; m[$q3]=3; q4='g\\h'; m[$q4]=4; for k in "$q" "$q2" "$q3" "$q4" nope; do [[ -v m[$k] ]]; echo $?; done
+| 0
+| 0
+| 0
+| 0
+| 1
+
+$ declare -A m=([@]=1); e=; [[ -v m[@] ]]; echo $?; declare -A p=([x]=1); [[ -v p[@] ]]; echo $?; k=@; [[ -v m[$k] ]]; echo $?; [[ -v p[$k] ]]; echo $?
+| 0
+| 1
+| 0
+| 1
+
+$ set -u; declare -A m=([a]=1); [[ -v m[a] ]]; echo $?; [[ -v m[$nope] ]]; echo "x $?"
+> echo "next $?"
+| 0
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ $nope == a ]]; echo "x $?"
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ -z $nope ]]; echo "x $?"
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ -z ${x-} || $x == a ]]; echo "x $?"
+| x 0
+
+$ set -u; [[ -n ${x-} && $x == a ]]; echo "x $?"
+| x 1
+
+$ set -u; x=1; [[ $x == 1 || $nope == a ]]; echo "x $?"; [[ $x == 2 && $nope == a ]]; echo "x $?"; [[ $x == 1 && $nope == a ]]; echo "x $?"
+| x 0
+| x 1
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; if [[ a == "$nope" ]]; then echo no; fi; echo after
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ -v nope ]]; echo $?; [[ -v $nope ]]; echo $?
+| 1
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ a =~ $nope ]]; echo $?
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; [[ $(echo $nope) == '' ]]; echo $?; echo next
+| s.sh: line 1: nope: unbound variable
+| 0
+| next
+
+$ set -u; [[ -n $1 ]]; echo $?
+| s.sh: line 1: $1: unbound variable
+[1]
+
+$ set -u; [[ $nope ]]; echo $?
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ set -u; a=(); [[ -n ${a[0]} ]]; echo $?
+| s.sh: line 1: a[0]: unbound variable
+[1]
+
+$ set -u; a=(); [[ -n ${a[*]} ]]; echo $?; [[ -n $* ]]; echo $?
+| 1
+| 1
+
+$ x=5; [[ x -eq 5 && $((x+=1)) -eq 6 || $((x+=10)) -gt 1 ]]; echo $x; [[ a == b && $((x+=1)) -gt 1 ]]; echo $x; [[ a == b && -n ${y:=set} ]]; echo "[$y]"; [[ a == a || $(echo RAN >&2) ]]; echo $?
+| 6
+| 6
+| []
+| 0
+
+$ echo hi; [[ a == b ]]; echo $_; true x y; echo $_; [[ a == a ]] && echo $_; ((1)); echo $_
+| hi
+| hi
+| y
+| y
+| y
+
+$ x='<b>'; [[ $x =~ ^\<(b|c)\>$ ]]; echo $? ${BASH_REMATCH[1]}; [[ $x == \<b\> ]]; echo $?
+| 0 b
+| 0
+
+$ printf 'in\n' > q; [[ $(cat) == in ]] < q; echo $?; read -r l < q; [[ $l == in ]] > out; echo $?; ls out
+| 0
+| 0
+| out
+
+$ [[ $(echo a; exit 3) == a ]]; echo $?; [[ -n $(false) ]]; echo $?; x=$(false); echo $?; [[ a == a && $(exit 5) == '' ]]; echo $?
+| 0
+| 1
+| 1
+| 0
+
+$ f() { echo "f $1" >&2; echo $1; }; [[ $(f 1) == 1 && $(f 2) == 3 && $(f 4) == 4 ]]; echo $?; [[ $(f 1) == 1 || $(f 2) == 2 ]]; echo $?; [[ ( $(f 1) == 2 || $(f 2) == 2 ) && $(f 3) == 3 ]]; echo $?; [[ ! ( $(f 1) == 1 ) || ! $(f 2) == 3 ]]; echo $?
+| f 1
+| f 2
+| 1
+| f 1
+| 0
+| f 1
+| f 2
+| f 3
+| 0
+| f 1
+| f 2
+| 0
+
+$ [[ ${x:?gone} == a ]]; echo after
+| s.sh: line 1: x: gone
+[1]
+
+$ [[ a == b || ${x:?gone} == a ]]; echo after
+| s.sh: line 1: x: gone
+[1]
+
+$ [[ a == a || ${x:?gone} == a ]]; echo after
+| after
+
+$ [[ $((1/0)) == a ]]; echo after
+> echo next $?
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| next 1
+
+$ if [[ $((1/0)) == a ]]; then echo yes; else echo no; fi; echo same
+> echo next $?
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| next 1
+
+$ ( [[ $((1/0)) == a ]]; echo in ); echo out $?
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| out 1
+
+$ x=']]'; [[ $x == ']]' ]]; echo $?; [[ ']]' ]]; echo $?; [[ -n ']]' ]]; echo $?; [[ "&&" == '&&' && a ]]; echo $?
+| 0
+| 0
+| 0
+| 0
+
+$ x='a b'; [[ $x == 'a b' ]]; echo $?; [[ $x == a\ b ]]; echo $?; [[ $x == a* ]]; echo $?; [[ $x == "a*" ]]; echo $?; p='a*'; [[ $x == $p ]]; echo $?; [[ $x == "$p" ]]; echo $?; [[ $x == a\* ]]; echo $?; [[ $x != b* ]]; echo $?
+| 0
+| 0
+| 0
+| 1
+| 0
+| 1
+| 1
+| 0
+
+$ x=abc; [[ $x =~ b ]]; echo $? ${BASH_REMATCH[0]}; [[ $x =~ "." ]]; echo $?; [[ $x =~ ^(a)(b)?(x)?c$ ]]; echo $? "${BASH_REMATCH[@]}"; r='^a.c$'; [[ $x =~ $r ]]; echo $?; [[ $x =~ "$r" ]]; echo $?; [[ $x =~ [ ]]; echo $?; [[ a.c =~ a\.c ]]; echo $?
+| 0 b
+| 1
+| 0 abc a b 
+| 0
+| 1
+| 2
+| 0
+
+$ set -- a b; [[ $* == 'a b' ]]; echo $?; [[ $@ == 'a b' ]]; echo $?; [[ "$@" == 'a b' ]]; echo $?; IFS=-; [[ $* == 'a-b' ]]; echo $?; [[ "$*" == 'a-b' ]]; echo $?; a=(1 2); [[ ${a[*]} == 1-2 ]]; echo $?; [[ ${a[@]} == '1 2' ]]; echo $?
+| 0
+| 0
+| 0
+| 0
+| 0
+| 0
+| 0
+
+$ [[ -n $nope ]]; echo $?; [[ $nope == '' ]]; echo $?; [[ -z ${nope} && -z "$nope" ]]; echo $?; [[ $nope ]]; echo $?; [[ ! $nope ]]; echo $?
+| 1
+| 0
+| 0
+| 1
+| 0
+
+$ shopt -s extglob; [[ abc == a@(b|x)c ]]; echo $?; [[ abc == a"@(b|x)"c ]]; echo $?; p='a@(b|x)c'; [[ abc == $p ]]; echo $?; [[ a == !(b) ]]; echo $?; [[ '!(b)' == "!(b)" ]]; echo $?
+| 0
+| 1
+| 0
+| 0
+| 0
+
+$ trap 'echo dbg $BASH_COMMAND | cut -c1-3' DEBUG; [[ a == a ]]; trap - DEBUG; trap 'echo err $?' ERR; [[ a == b ]]; [[ a == b ]] || echo or; ! [[ a == a ]]; echo end
+| dbg
+| dbg
+| err 1
+| or
+| end
+
+$ set -e; [[ a == b ]] || echo ok; if [[ a == b ]]; then :; fi; [[ a == b ]] && echo no; echo still; [[ a == b ]]; echo never
+| ok
+| still
+[1]
+
+$ x=1; [[ $x -eq 1 ]] && [[ $x -lt 2 ]] && echo yes; [[ 010 -eq 8 ]]; echo $?; [[ 0x10 -eq 16 ]]; echo $?; [[ "" -eq 0 ]]; echo $?; [[ 1+ -eq 1 ]]; echo $?; [[ abc -eq 0 ]]; echo $?
+| yes
+| 0
+| 0
+| 0
+| s.sh: line 1: [[: 1+: syntax error: operand expected (error token is "+")
+| 1
+| 0
+
+# mapfile and readarray
+
+$ mapfile -n 2 a <<< $'1\n2\n3'; echo ${#a[@]}
+| 2
+
+$ mapfile -d : a <<< 1:2:3; echo ${#a[@]}
+| 3
+
+$ mapfile -s 1 a <<< $'1\n2\n3'; echo ${#a[@]}
+| 2
+
+$ mapfile -t -C 'echo cb' -c 1 a <<< $'1\n2'; echo ${#a[@]}
+| cb 0 1
+| cb 1 2
+| 2
+
+$ readarray -t a <<< $'1\n2'; echo ${#a[@]}
+| 2
+
+$ mapfile -t 'a[1]' <<< x; echo $?
+| s.sh: line 1: mapfile: `a[1]': not a valid identifier
+| 1
+
+$ readonly r=1; mapfile -t r <<< x; echo $? $r
+| s.sh: line 1: r: readonly variable
+| 1 1
+
+$ printf 'a\0b\0c' | { mapfile -d '' x; echo ${#x[@]} ${x[1]}; }; printf 'a:b:c' | { mapfile -d : x; echo ${x[@]}; }; printf 'a:b:c' | { mapfile -td : x; echo ${x[@]}; }
+| 3 b
+| a: b: c
+| a b c
+
+$ seq 5 > f; mapfile -n 2 x < f; echo ${x[@]}; mapfile -t -s 3 x < f; echo ${x[@]}; x=(a b c d); mapfile -t -O 2 x < f; echo ${x[@]}; mapfile -t -u 3 y 3< f; echo ${y[@]}
+| 1 2
+| 4 5
+| a b 1 2 3 4 5
+| 1 2 3 4 5
+
+$ seq 5 > f; mapfile -t -C 'echo cb' -c 2 x < f; echo ${#x[@]}
+| cb 1 2
+| cb 3 4
+| 5
+
+$ mapfile -Z x < /dev/null; echo $?; mapfile -n a x < /dev/null; echo $?; mapfile -O a x </dev/null; echo $?; mapfile x y < /dev/null; echo $?; mapfile -u 9 x; echo $?
+| s.sh: line 1: mapfile: -Z: invalid option
+| mapfile: usage: mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]
+| 2
+| s.sh: line 1: mapfile: a: invalid line count
+| 1
+| s.sh: line 1: mapfile: a: invalid array origin
+| 1
+| 0
+| s.sh: line 1: mapfile: 9: invalid file descriptor: Bad file descriptor
+| 1
+
+$ printf 'a\r\nb\r\n' | { mapfile -t x; printf '%q ' "${x[@]}"; }; echo
+| $'a\r' $'b\r' 
+
+$ declare -u v; v[1]=ab; echo ${v[1]}; read 'v[2]' <<< cd; echo ${v[2]}; printf -v 'v[3]' ef; echo ${v[3]}; read -a v <<< 'x y'; echo ${v[@]}; mapfile -t v <<< zz; echo ${v[@]}
+| AB
+| CD
+| EF
+| X Y
+| ZZ
+
+$ declare -i v; v[1]=1+1; echo ${v[1]}; read 'v[2]' <<< 2+2; echo ${v[2]}; read -a v <<< '1+1 3'; echo ${v[@]}; mapfile -t v <<< 5+5; echo ${v[@]}
+| 2
+| 4
+| 2 3
+| 10
+
+$ f() { local -a x; read 'x[2]' <<< z; mapfile -t y <<< k; read -a x <<< 'p q r'; echo ${x[@]}; }; f; echo "${x[@]}" "${y[@]}"
+| p q r
+| k
+
+$ f() { local -a x; mapfile -t x <<< $'p\nq'; echo ${x[@]}; }; x=(g l); f; echo ${x[@]}
+| p q
+| g l
+
+$ declare -A h; read -a h <<< 'a b'; echo $? ${h[@]}; mapfile -t h <<< x; echo $?
+| s.sh: line 1: read: h: not an indexed array
+| 1
+| s.sh: line 1: mapfile: h: not an indexed array
+| 1
+
+$ x=5; read -a x <<< ''; echo ${#x[@]} "[$x]"; read -a x < /dev/null; echo $? ${#x[@]}; x=(1 2); mapfile -t x < /dev/null; echo $? ${#x[@]}
+| 0 []
+| 1 0
+| 0 0
+
+$ seq 7 > f; mapfile -t -n 3 -s 2 x < f; echo ${x[@]}; mapfile -t -n 0 x < f; echo ${#x[@]}; mapfile -tn2 x < f; echo ${x[@]}; mapfile -t -O 1 y < f; echo ${!y[@]}; readarray -t -n1 z < f; echo $z
+| 3 4 5
+| 7
+| 1 2
+| 1 2 3 4 5 6 7
+| 1
+
+$ seq 5 > f; { mapfile -t -n 2 x; read r; echo ${x[@]} $r; } < f; seq 5 | { mapfile -t -n 2 x; read r; echo ${x[@]} $r; }
+| 1 2 3
+| 1 2 3
+
+$ seq 5 > f; cb() { echo "cb $1 $2 ${#x[@]}"; }; mapfile -t -C cb -c 2 x < f; echo ${x[@]}; mapfile -C cb -c 1 -n 2 -O 5 x < f; echo ${#x[@]}
+| cb 1 2 1
+| cb 3 4 3
+| 1 2 3 4 5
+| cb 5 1
+|  5
+| cb 6 2
+|  6
+| 7
+
+$ mapfile -d; echo $?; mapfile -c 0 -C x y < /dev/null; echo $?; mapfile -s -1 y < /dev/null; echo $?; mapfile -u a y; echo $?; mapfile '' < /dev/null; echo $?
+| s.sh: line 1: mapfile: -d: option requires an argument
+| mapfile: usage: mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]
+| 2
+| s.sh: line 1: mapfile: 0: invalid callback quantum
+| 1
+| s.sh: line 1: mapfile: -1: invalid line count
+| 1
+| s.sh: line 1: mapfile: a: invalid file descriptor specification
+| 1
+| s.sh: line 1: mapfile: empty array variable name
+| 2
+
+$ printf 'one' | { mapfile -t x; echo ${#x[@]} ${x[0]}; }; printf 'a\n\n\nb' | { mapfile -t x; echo ${#x[@]}; }; printf 'axxb' | { mapfile -t -d x y; printf '<%s>' "${y[@]}"; echo; }; printf 'a::b' | { mapfile -t -d :: y; printf '<%s>' "${y[@]}"; echo; }
+| 1 one
+| 4
+| <a><><b>
+| <a><><b>
+
+$ declare -A h=([a]=1); read -a h <<< '1 2'; echo $? ${h[a]}; mapfile h <<< x; echo $? ${h[a]}
+| s.sh: line 1: read: h: not an indexed array
+| 1 1
+| s.sh: line 1: mapfile: h: not an indexed array
+| 1 1
+
+$ x=5; read -a x <<< '1 2'; declare -p x; y=5; mapfile -t y <<< 6; declare -p y; read -a e < /dev/null; echo $? ${#e[@]}; e=(1 2); read -a e < /dev/null; echo $? ${#e[@]}
+| declare -a x=([0]="1" [1]="2")
+| declare -a y=([0]="6")
+| 1 0
+| 1 0
+
+# read
+
+$ read -p "P> " x <<< in; echo "[$x]"
+| [in]
+
+$ y=$(read -p "P> " x <<< in; echo "[$x]"); echo "$y"
+| [in]
+
+$ a=(1 2 3); read 'a[1]' <<< x; echo ${a[@]}
+| 1 x 3
+
+$ read -n 2 x <<< abc; echo $x
+| ab
+
+$ read -N 2 x <<< abc; echo $x
+| ab
+
+$ read -d : x <<< a:b; echo $x
+| a
+
+$ read -a x <<< 'a b'; echo ${x[1]}
+| b
+
+$ read -r x <<< 'a\tb'; echo "$x"
+| a\tb
+
+$ read -e x <<< a; echo $x
+| a
+
+$ read -e -i def x <<< a; echo $x
+| a
+
+$ read -u 3 x 3<<< a; echo $x
+| a
+
+$ read -t 0; echo $?
+| 0
+
+$ read -t 1 x <<< a; echo $x
+| a
+
+$ read x y <<< ' a  b c '; echo "[$x][$y]"
+| [a][b c]
+
+$ { echo a; echo b; } | while read x; do echo "[$x]"; done
+| [a]
+| [b]
+
+$ declare -i n; read n <<< 2+3; echo $n; printf -v n %s 4+5; echo $n
+| 5
+| 9
+
+$ declare -u u; read u <<< abc; echo $u; for u in xy; do echo $u; done
+| ABC
+| XY
+
+$ read 1x <<< a; echo $?
+| s.sh: line 1: read: `1x': not a valid identifier
+| 1
+
+$ readonly r=1; read r <<< 2; echo $? $r
+| s.sh: line 1: r: readonly variable
+| 1 1
+
+$ readonly r=1; read a r b <<< '1 2 3'; echo $? $a $r $b
+| s.sh: line 1: r: readonly variable
+| 1 1 1
+
+$ readonly r=1; read -a r <<< '1 2 3'; echo $? $r
+| s.sh: line 1: r: readonly variable
+| 1 1
+
+$ read -a 1x <<< a; echo $?
+| s.sh: line 1: read: `1x': not a valid identifier
+| 1
+
+$ read a 1x b <<< '1 2 3'; echo $? $a $b
+| s.sh: line 1: read: `1x': not a valid identifier
+| 1 1
+
+$ declare -i n=7; read n <<< '2+'; echo $? $n
+| s.sh: line 1: read: 2+: syntax error: operand expected (error token is "+")
+[1]
+
+$ read 'a[1+1]' <<< x; echo ${!a[@]}; i=4; printf -v 'a[i]' y; echo ${!a[@]} ${a[@]}
+| 2
+| 2 4 x y
+
+$ declare -A h; read 'h[k one]' <<< v; echo "${!h[@]}" "${h[@]}"; printf -v 'h[two]' w; echo ${h[two]}
+| k one v
+| w
+
+$ read 'a[]' <<< x; echo $?
+| s.sh: line 1: read: `a[]': not a valid identifier
+| 1
+
+$ read 'a[@]' <<< x; echo $? ${a[@]}
+| s.sh: line 1: a[@]: bad array subscript
+| 1
+
+$ read 'a[-1]' <<< x; echo $?
+| s.sh: line 1: a[-1]: bad array subscript
+| 1
+
+$ a=(1 2 3); read 'a[-1]' <<< x; echo $? ${a[@]}
+| 0 1 2 x
+
+$ read SECONDS <<< 100; [ $SECONDS -ge 100 ] && echo big
+| big
+
+$ read -p 'Name: ' n <<< Joe; echo $n; echo Ann | { read -p"Who: " n; echo $n; }
+| Joe
+| Ann
+
+$ f() { local -u l; read l <<< abc; echo $l; for l in xy; do echo $l; done; printf -v l q; echo $l; }; f; echo "[$l]"
+| ABC
+| XY
+| Q
+| []
+
+$ f() { local x=1; read 'x[2]' <<< z; echo ${x[2]} ${#x[@]}; }; f; echo ${#x[@]}
+| z 2
+| 0
+
+$ read x[1] <<< v; echo ${x[1]}; printf -v x[2] w; echo ${x[@]}; unset x[1]; echo ${!x[@]}
+| v
+| v w
+| 2
+
+$ f() { local -a x; read -a x <<< 'p q'; echo ${x[@]}; }; x=(g l); f; echo ${x[@]}; f() { local x; IFS=, read -ra x <<< 'p,q'; echo ${x[@]}; }; f; echo ${x[@]}
+| p q
+| g l
+| p q
+| g l
+
+$ f() { local -a p; IFS=/ read -ra p <<< "$1"; [ ${#p[@]} -gt 1 ] && f "${1#*/}"; echo "$1: ${p[@]}"; }; f a/b/c; echo "<${p[@]}>"
+| c: c
+| b/c: b c
+| a/b/c: a b c
+| <>
+
+$ declare -a x; export y=1; read -a y <<< 'a b'; env | grep ^y=; echo ${y[@]}; declare -p y
+| a b
+| declare -ax y=([0]="a" [1]="b")
+
+$ readonly -a R=(1 2); read 'R[0]' <<< x; echo $?; printf -v 'R[0]' x; echo $?; R[0]=5; echo not
+| s.sh: line 1: R: readonly variable
+| 1
+| s.sh: line 1: R: readonly variable
+| 1
+| s.sh: line 1: R: readonly variable
+[1]
+
+$ read -Z x; echo $?; read -n; echo $?; read -t x y; echo $?; read -u 77 x; echo $?; read -p; echo $?; read -a; echo $?; read -n x y <<< abc; echo $? $y; read -n -1 y <<< abc; echo $?
+| s.sh: line 1: read: -Z: invalid option
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -n: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: x: invalid timeout specification
+| 1
+| s.sh: line 1: read: 77: invalid file descriptor: Bad file descriptor
+| 1
+| s.sh: line 1: read: -p: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -a: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: x: invalid number
+| 1
+| s.sh: line 1: read: -1: invalid number
+| 1
+
+$ read -n 0 x <<< abc; echo $? "[$x]"; read -N 2 x <<< abc; echo $x; read -d b x <<< abc; echo $x; read -d '' x <<< abc; echo $? $x; read -ra x -d : <<< 'a b:c'; echo ${x[@]}; read -rp P -a x <<< 'k l'; echo ${x[@]}
+| 0 []
+| ab
+| a
+| 1 abc
+| a b
+| k l
+
+$ s=; a=(); while read -r l; do a[${#a[@]}]=$l; done <<< $'x y
+> z'; echo ${#a[@]} "${a[0]}"; a[${#a[*]}]="last one"; printf '<%s>' "${a[@]}"; echo
+| 2 x y
+| <x y><z><last one>
+
+$ declare -A c; while read -r w; do ((c[$w]++)); c[total count]=$((${c[total count]:-0}+1)); done <<< $'a b
+> c
+> a b'; for k in "${!c[@]}"; do echo "$k=${c[$k]}"; done | sort
+| a b=2
+| c=1
+| total count=3
+
+$ declare -A cnt; while read -r w; do ((cnt[$w]++)); done <<< $'a\nb\na\nc\na'; for k in a b c; do echo $k ${cnt[$k]}; done
+| a 3
+| b 1
+| c 1
+
+$ read -u 77 x; echo $?
+| s.sh: line 1: read: 77: invalid file descriptor: Bad file descriptor
+| 1
+
+$ read x <&-; echo $?
+| s.sh: line 1: read: read error: 0: Bad file descriptor
+| 1
+
+$ exec 0<&-; read x; echo $?
+| s.sh: line 1: read: read error: 0: Bad file descriptor
+| 1
+
+$ read -u x y; echo $?
+| s.sh: line 1: read: x: invalid file descriptor specification
+| 1
+
+$ read -n a x <<< abc; echo $? $x; read -n -1 x <<< abc; echo $?; read -n 08 x <<< abc; echo $?; read -N 0x x <<< abc; echo $?
+| s.sh: line 1: read: a: invalid number
+| 1
+| s.sh: line 1: read: -1: invalid number
+| 1
+| 0
+| s.sh: line 1: read: 0x: invalid hex number
+| 1
+
+$ read -n 0 x <<< abc; echo "$? [$x]"; read -N 2 x <<< abc; echo "$? [$x]"; read -t x y <<< a; echo $?; read -t -1 y <<< a; echo $?
+| 0 []
+| 0 [ab]
+| s.sh: line 1: read: x: invalid timeout specification
+| 1
+| s.sh: line 1: read: -1: invalid timeout specification
+| 1
+
+$ read -Z x; echo $?; read -n; echo $?; read -rd; echo $?; read -a; echo $?; read -p; echo $?
+| s.sh: line 1: read: -Z: invalid option
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -n: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -d: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -a: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+| s.sh: line 1: read: -p: option requires an argument
+| read: usage: read [-ers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]
+| 2
+
+$ read -a a x <<< '1 2 3'; echo "${a[*]} [$x]"; x=old; read -a a x <<< '1 2'; echo "$x"
+| 1 2 3 []
+| old
+
+$ read -ra a -d : <<< 'x y:z'; echo ${#a[@]}; read -d '' x < <(printf 'a\0b'); echo $x; read -ra b c <<< '1 \2'; echo ${b[1]}
+| 2
+| a
+| \2
+
+$ read -r -p 'no: ' -a q <<< '7 8'; echo ${q[1]}; read -rp 'no: ' z <<< '7 8'; echo $z; read -pno z <<< 5; echo $z
+| 8
+| 7 8
+| 5
+
+$ printf 'a\nb' > q; read -t 0.01 x < /dev/zero 2>/dev/null; echo $(($? > 128)); read -t 1 x < q; echo "$? $x"; read -t 0 x < q; echo $?; { read -t 1 x; read -t 1 y; echo "$? $x $y"; } < q
+| 1
+| 0 a
+| 0
+| 1 a b
+
+# printf
+
+$ echo -e '\u00e9'; printf '\u00e9\n'
+| é
+| é
+
+$ a=(1 2 3); printf -v 'a[1]' %s x; echo ${a[@]}
+| 1 x 3
+
+$ printf '%q %s\n' $'a\tb' x
+| $'a\tb' x
+
+$ printf '%5.2f|%-5s|%05d|%x|%o|%e|%b\n' 3.14159 ab 42 255 8 1.5 'a\tb'
+|  3.14|ab   |00042|ff|10|1.500000e+00|a	b
+
+$ x=$(printf 'a\0b'); echo ${#x}
+| s.sh: line 1: warning: command substitution: ignored null byte in input
+| 2
+
+$ printf -v 1x %s a; echo $?
+| s.sh: line 1: printf: `1x': not a valid identifier
+| 2
+
+$ printf '\?\n'
+| ?
+
+$ printf %b '\"\n'
+| \"
+
+$ printf '%b|%b|%b|' '\"' "\\'" '\?'; echo
+| \"|\'|\?|
+
+$ printf '\"|\?|'; printf "\\'|\\n"
+| "|?|'|
+
+$ printf '\q|\8|\n'
+| \q|\8|
+
+$ printf '%b|' '\q' '\8' '\101' '\0101'; echo
+| \q|\8|A|A|
+
+$ readonly r=1; printf -v r x; echo $? $r
+| s.sh: line 1: r: readonly variable
+| 1 1
+
+$ declare -i n=7; printf -v n '2+'; echo $? $n
+| s.sh: line 1: printf: 2+: syntax error: operand expected (error token is "+")
+[1]
+
+$ printf '%s|' ${nope-'\"'} '\?'; printf '\?\"\'"'"'|%b|%b\n' '\?' "\\'"; echo -e '\"\?\'"'"
+| \"|\?|?"'|\?|\'
+| \"\?\'
+
+$ printf -v; echo $?; printf -v x; echo $?; printf -vq '%s' ab; echo $q; printf -v x -- '%s-' a b; echo $x; printf -- '%s\n' z; printf -Z; echo $?
+| s.sh: line 1: printf: -v: option requires an argument
+| printf: usage: printf [-v var] format [arguments]
+| 2
+| printf: usage: printf [-v var] format [arguments]
+| 2
+| ab
+| a-b-
+| z
+| s.sh: line 1: printf: -Z: invalid option
+| printf: usage: printf [-v var] format [arguments]
+| 2
+
+$ declare -A m; for k in 'a=b' 'x]y' "it's" '"q"' 'a b' '$x' 'b\\s' '*' '~' ' lead' 'trail ' '[z' '`w`' 'a;b' '#h' '-n' '0x' '1+1'; do m[$k]=v; echo "${#m[@]} <${m[$k]}>"; done; printf '%%s\n' "${!m[@]}" | sort
+| 1 <v>
+| 2 <v>
+| 3 <v>
+| 4 <v>
+| 5 <v>
+| 6 <v>
+| 7 <v>
+| 8 <v>
+| 9 <v>
+| 10 <v>
+| 11 <v>
+| 12 <v>
+| 13 <v>
+| 14 <v>
+| 15 <v>
+| 16 <v>
+| 17 <v>
+| 18 <v>
+| %s
+
+$ declare -A m; for w in a b a "c d" 'e]f' 'g"h' "i'j" 'k\l' '$x' '`y`' ' z ' '*' '@' '[' ']' '][' '~' '#' '(' ')'; do ((m[$w]++)); done; for w in a b "c d" 'e]f' 'g"h' "i'j" 'k\l' '$x' '`y`' ' z ' '*' '@' '[' ']' '][' '~' '#' '(' ')'; do printf '%s=%s ' "$w" "${m[$w]}"; done; echo; echo ${#m[@]}; ((m[g"h]++))
+> echo next
+| s.sh: line 1: unexpected EOF while looking for matching `"'
+[2]
+
+$ printf; echo $?; printf -v; echo $?; printf -v x; echo $?; printf -vq '%s' ab; echo $q; printf -v x -- '%s-' a b; echo $x; printf -- '%s\n' z; printf -Z; echo $?
+| printf: usage: printf [-v var] format [arguments]
+| 2
+| s.sh: line 1: printf: -v: option requires an argument
+| printf: usage: printf [-v var] format [arguments]
+| 2
+| printf: usage: printf [-v var] format [arguments]
+| 2
+| ab
+| a-b-
+| z
+| s.sh: line 1: printf: -Z: invalid option
+| printf: usage: printf [-v var] format [arguments]
+| 2
+
+$ printf -v a -v b '%s' q; echo "[$a] [$b]"; printf -v x ''; echo "[$x] ${x+set}"; printf -v 'x[1]' ''; echo ${#x[@]}; printf -; echo; printf -- -; echo; printf -vx %d a; echo $? $x
+| [] [q]
+| [] set
+| 2
+| -
+| -
+| s.sh: line 1: printf: a: invalid number
+| 1 0
+
+$ printf '%d\n' abc; echo $?; printf '%d\n' 5x; echo $?; printf '%x\n' -1; printf '%u\n' ''; echo $?; printf '%y\n' 1; echo $?; printf '%5' 1; echo $?; printf '%n' 1x; echo $?
+| s.sh: line 1: printf: abc: invalid number
+| 0
+| 1
+| s.sh: line 1: printf: 5x: invalid number
+| 5
+| 1
+| ffffffffffffffff
+| 0
+| 0
+| s.sh: line 1: printf: `y': invalid format character
+| 1
+| s.sh: line 1: printf: `%5': missing format character
+| 1
+| s.sh: line 1: printf: `1x': not a valid identifier
+| 1
+
+$ printf '%d %d\n' 1; printf '%s\n' a b c; printf 'ab%n\n' cnt; echo $cnt; printf '%c%c\n' xyz ''; printf '%.2f\n' 1.255 abc; echo $?
+| 1 0
+| a
+| b
+| c
+| ab
+| 2
+| x
+| 1.25
+| s.sh: line 1: printf: abc: invalid number
+| 0.00
+| 1
+
+$ printf '%hhd %hd %ld %lld %jd %zd %td\n' 300 70000 5 6 7 8 9; printf '%hhx\n' -1; printf '%5d|%-5d|%05d|%+d|% d\n' 1 2 3 4 5; printf '%.3d|%8.3d|%-8.3x|\n' 5 6 7; printf '%*d|%-*d|%.*d\n' 5 1 5 2 3 4
+| 300 70000 5 6 7 8 9
+| ffffffffffffffff
+|     1|2    |00003|+4| 5
+| 005|     006|007     |
+|     1|2    |004
+
+$ printf '%d %d %d %d %d\n' 0x1f 017 "'a" '"b' +5; printf '%i\n' ' 7'; printf '%d\n' '7 '; echo $?; printf '%d\n' ''; echo $?; printf '%d\n' 08; echo $?; printf "%d\n" "'"; printf "%d\n" "'é"
+| 31 15 97 98 5
+| 7
+| s.sh: line 1: printf: 7 : invalid number
+| 7
+| 1
+| 0
+| 0
+| s.sh: line 1: printf: 08: invalid octal number
+| 0
+| 1
+| 0
+| 233
+
+$ printf '%s %5s|%-5s|%.2s|%5.1s|\n' a b c def ghi; printf '%c%c%c\n' a bc ''; printf '%b\n' 'a\tb\n' 'x\cy' z; printf '%q %q %q\n' 'a b' '' "it's"; printf '%Q %.3Q\n' 'a b' 'a b c'
+| a     b|c    |de|    g|
+| ab
+| a	b
+|
+| xa\ b '' it\'s
+| a\ b a\ b
+
+$ printf '%s\n'; printf '%s-%s\n' a; printf 'x%dy\n'; printf '%d\n' 1 2 3; printf '%%\n'; printf 'a%'; echo; echo $?; printf '%z\n' 1; echo $?; printf '%s %z\n' ok 1; echo $?; printf '%5'; echo $?
+|
+| a-
+| x0y
+| 1
+| 2
+| 3
+| %
+| s.sh: line 1: printf: `%': missing format character
+| a
+| 0
+| s.sh: line 1: printf: `\': invalid format character
+| 1
+| s.sh: line 1: printf: `\': invalid format character
+| ok 1
+| s.sh: line 1: printf: `%5': missing format character
+| 1
+
+$ printf '%x %X %#x %#o\n' 255 255 255 8; printf '%o\n' -1; printf '%u\n' -5; printf '%x\n' 5000000000; printf '%d\n' -9223372036854775808; printf '%d\n' 9223372036854775807
+| ff FF 0xff 010
+| 1777777777777777777777
+| 18446744073709551611
+| 12a05f200
+| -9223372036854775808
+| 9223372036854775807
+
+# getopts
+
+$ getopts ab: o -a; echo $o $OPTIND
+| a 2
+
+$ getopts a: 'o[1]' -a b; echo ${o[1]}
+| s.sh: line 1: getopts: `o[1]': not a valid identifier
+|
+
+$ readonly r=1; getopts ab r -a; echo $? $r
+| s.sh: line 1: r: readonly variable
+| 2 1
+
+$ getopts ab o -x; echo $? $o; getopts a: o -a; echo $? $o
+| s.sh: illegal option -- x
+| 0 ?
+| 1 ?
+
+$ set --; o=z; getopts ab o; echo $? "$o"; set -- x; o=z; getopts ab o; echo $? "$o" $OPTIND; set -- -- x; OPTIND=1; getopts ab o; echo $? "$o" $OPTIND
+| 1 ?
+| 1 ? 1
+| 1 ? 2
+
+$ set -- -x -a; OPTARG=q; getopts a: o 2>/dev/null; echo $? "$o" "[${OPTARG-unset}]"; getopts a: o 2>/dev/null; echo $? "$o" "[${OPTARG-unset}]"; OPTIND=1; getopts :a: o; echo $? "$o" "[${OPTARG-unset}]"; getopts :a: o; echo $? "$o" "[${OPTARG-unset}]"
+| 0 ? [unset]
+| 0 ? [unset]
+| 0 ? [x]
+| 0 : [a]
+
+$ set -- -x; OPTERR=0; getopts a o; echo $? "$o"; OPTERR=1; OPTIND=1; getopts a o; echo $? "$o"
+| 0 ?
+| s.sh: illegal option -- x
+| 0 ?
+
+$ getopts; echo $?; getopts ab; echo $?; getopts -Z ab o; echo $?; getopts -- ab o -a; echo $? $o; getopts ab 1x -a; echo $?; getopts ab '' -a; echo $?
+| getopts: usage: getopts optstring name [arg ...]
+| 2
+| getopts: usage: getopts optstring name [arg ...]
+| 2
+| s.sh: line 1: getopts: -Z: invalid option
+| getopts: usage: getopts optstring name [arg ...]
+| 2
+| 0 a
+| s.sh: line 1: getopts: `1x': not a valid identifier
+| 1
+| s.sh: line 1: getopts: `': not a valid identifier
+| 1
+
+$ f() { local OPTIND=1 o; while getopts xy: o; do echo "$o ${OPTARG-}"; done; shift $((OPTIND-1)); echo "$@"; }; f -x -y 1 z; f -xy2 w; f -y; f -q
+| x 
+| y 1
+| z
+| x 
+| y 2
+| w
+| s.sh: option requires an argument -- y
+| ? 
+|
+| s.sh: illegal option -- q
+| ? 
+|
+
+$ getopts a: o -a ''; echo "$o [${OPTARG-unset}]"; OPTIND=1; getopts ab o -a; echo "$o [${OPTARG-unset}]"; OPTIND=1; OPTARG=x; getopts ab o -b; echo "$o [${OPTARG-unset}]"
+| a []
+| a [unset]
+| b [unset]
+
+# kill, wait, jobs, trap
+
+$ wait $!; echo $?
+| 0
+
+$ kill -l 9
+| KILL
+
+$ disown -a; disown -h; echo $?
+| s.sh: line 1: disown: current: no such job
+| 1
+
+$ jobs -l; jobs -n; jobs -r; jobs -s; jobs -x echo a
+| a
+
+$ kill -l TERM 15 143
+| 15
+| TERM
+| TERM
+
+$ kill -s 0 $$; echo $?
+| 0
+
+$ kill -n 0 $$; echo $?
+| 0
+
+$ trap 'echo x' EXIT; trap -p
+| trap -- 'echo x' EXIT
+| x
+
+$ trap -l | head -1
+|  1) SIGHUP	 2) SIGINT	 3) SIGQUIT	 4) SIGILL	 5) SIGTRAP
+
+$ trap 'echo x' EXIT; trap -P EXIT
+| s.sh: line 1: trap: -P: invalid option
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| x
+[2]
+
+$ true & cat <(echo a); wait $!; echo $?
+| a
+| 0
+
+$ sleep 0.1 & wait -n; echo $?
+| 0
+
+$ sleep 0.1 & wait -n -p v; [ "$v" = $! ] && echo same
+| same
+
+$ sleep 0.1 & wait -f $!; echo $?
+| 0
+
+$ trap -Z 'echo x' EXIT; echo $?
+| s.sh: line 1: trap: -Z: invalid option
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+
+$ trap -Z; echo $?; trap -- '-x' EXIT; trap -p EXIT; trap - EXIT; trap -p; trap -p EXIT INT; trap -lp | head -1
+| s.sh: line 1: trap: -Z: invalid option
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+| trap -- '-x' EXIT
+|  1) SIGHUP	 2) SIGINT	 3) SIGQUIT	 4) SIGILL	 5) SIGTRAP
+
+$ wait -p 'a[1]' 2>/dev/null; echo $?
+| 0
+
+$ sleep 0.1 & wait -n -p 'j[3]'; echo $? ${!j[@]}; sleep 0.1 & wait -p j -n; [ -n "$j" ] && echo set
+| 0 3
+| set
+
+$ readonly r=1; wait -p r; echo $?; sleep 0.01 & wait -n -p r; echo $?; wait -p 1x; echo $?; wait -p; echo $?; wait -Z; echo $?
+| s.sh: line 1: wait: r: cannot unset: readonly variable
+| 1
+| s.sh: line 1: wait: r: cannot unset: readonly variable
+| 1
+| s.sh: line 1: wait: `1x': not a valid identifier
+| 1
+| s.sh: line 1: wait: -p: option requires an argument
+| wait: usage: wait [-fn] [-p var] [id ...]
+| 2
+| s.sh: line 1: wait: -Z: invalid option
+| wait: usage: wait [-fn] [-p var] [id ...]
+| 2
+
+$ sleep 0.01 & wait -p x $!; [ "$x" = $! ] && echo same; x=5; wait -p x; echo "[${x-unset}]"; declare -A m=([k]=1); sleep 0.01 & wait -n -p 'm[k]'; [ "${m[k]}" = $! ] && echo same
+| same
+| [unset]
+| same
+
+$ trap 'echo bye' EXIT; trap EXIT; echo x
+| x
+
+$ trap 'echo int' INT; trap INT; trap -p; trap 'echo a' 2 3; trap 2 3; trap -p; trap 'echo b' USR1; trap sigusr1; trap -p; echo $?
+| 0
+
+$ trap foo; echo $?; trap ''; echo $?; trap -; echo $?; trap 'x' NOPE INT; echo $?; trap -p; trap -p NOPE; echo $?; trap - NOPE; echo $?; trap --; echo $?
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+| s.sh: line 1: trap: NOPE: invalid signal specification
+| 1
+| trap -- 'x' SIGINT
+| s.sh: line 1: trap: NOPE: invalid signal specification
+| 1
+| s.sh: line 1: trap: NOPE: invalid signal specification
+| 1
+| trap -- 'x' SIGINT
+| 0
+
+$ trap 'echo e' EXIT INT; trap -p EXIT NOPE INT; echo $?; trap -p int; trap - EXIT; trap 99 INT; echo $?; trap 99; echo $?
+| trap -- 'echo e' EXIT
+| s.sh: line 1: trap: NOPE: invalid signal specification
+| trap -- 'echo e' SIGINT
+| 1
+| trap -- 'echo e' SIGINT
+| 0
+| trap: usage: trap [-lp] [[arg] signal_spec ...]
+| 2
+
+$ trap 'echo d' DEBUG; trap DEBUG; echo quiet; trap 'echo r' ERR; trap ERR; false; trap ERR INT; echo $?; trap '' INT; trap -p INT
+| d
+| quiet
+| 0
+| trap -- '' SIGINT
+
+$ trap 'exit abc' EXIT; true
+| s.sh: line 1: exit: abc: numeric argument required
+[2]
+
+$ kill; echo $?; kill -Z; echo $?; kill -l 9; kill -l KILL; kill -l 137; kill -l nope; echo $?; kill abc; echo $?; kill -9; echo $?; kill -s NOPE 1; echo $?; kill -n 99 1; echo $?; kill %9; echo $?; kill -l 99; echo $?
+| kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+| 2
+| s.sh: line 1: kill: Z: invalid signal specification
+| 1
+| KILL
+| 9
+| KILL
+| s.sh: line 1: kill: nope: invalid signal specification
+| 1
+| s.sh: line 1: kill: abc: arguments must be process or job IDs
+| 1
+| kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+| 2
+| s.sh: line 1: kill: NOPE: invalid signal specification
+| 1
+| s.sh: line 1: kill: 99: invalid signal specification
+| 1
+| s.sh: line 1: kill: %9: no such job
+| 1
+| s.sh: line 1: kill: 99: invalid signal specification
+| 1
+
+$ jobs -Z; echo $?; jobs nope; echo $?; jobs %3; echo $?; fg; echo $?; bg; echo $?; fg %2; echo $?; disown; echo $?; disown %4; echo $?; disown -Z; echo $?; bg -Z; echo $?; wait %5; echo $?; wait 99999; echo $?; wait abc; echo $?
+| s.sh: line 1: jobs: -Z: invalid option
+| jobs: usage: jobs [-lnprs] [jobspec ...] or jobs -x command [args]
+| 2
+| s.sh: line 1: jobs: nope: no such job
+| 1
+| s.sh: line 1: jobs: %3: no such job
+| 1
+| s.sh: line 1: fg: no job control
+| 1
+| s.sh: line 1: bg: no job control
+| 1
+| s.sh: line 1: fg: no job control
+| 1
+| s.sh: line 1: disown: current: no such job
+| 1
+| s.sh: line 1: disown: %4: no such job
+| 1
+| s.sh: line 1: disown: -Z: invalid option
+| disown: usage: disown [-h] [-ar] [jobspec ... | pid ...]
+| 2
+| s.sh: line 1: bg: no job control
+| 1
+| s.sh: line 1: wait: %5: no such job
+| 127
+| s.sh: line 1: wait: pid 99999 is not a child of this shell
+| 127
+| s.sh: line 1: wait: `abc': not a pid or valid job spec
+| 1
+
+$ kill; echo $?; kill -Z; echo $?; kill -l nope; echo $?; kill abc; echo $?; kill -9; echo $?; kill -s NOPE 1; echo $?; kill -n 99 1; echo $?; kill %9; echo $?; kill -l 99; echo $?; kill -s; echo $?; kill -- -99999; echo $?; kill 99999999; echo $?; kill ''; echo $?; kill -0 $$; echo $?
+| kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+| 2
+| s.sh: line 1: kill: Z: invalid signal specification
+| 1
+| s.sh: line 1: kill: nope: invalid signal specification
+| 1
+| s.sh: line 1: kill: abc: arguments must be process or job IDs
+| 1
+| kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+| 2
+| s.sh: line 1: kill: NOPE: invalid signal specification
+| 1
+| s.sh: line 1: kill: 99: invalid signal specification
+| 1
+| s.sh: line 1: kill: %9: no such job
+| 1
+| s.sh: line 1: kill: 99: invalid signal specification
+| 1
+| s.sh: line 1: kill: -s: option requires an argument
+| 1
+| s.sh: line 1: kill: (-99999) - No such process
+| 1
+| s.sh: line 1: kill: (99999999) - No such process
+| 1
+| s.sh: line 1: kill: `': not a pid or valid job spec
+| 1
+| 0
+
+$ jobs -Z; echo $?; jobs -x echo hi; echo $?; disown; echo $?; disown %4; echo $?; disown -Z; echo $?; bg -Z; echo $?; fg -Z; echo $?; wait %5; echo $?; wait 99999; echo $?; wait abc; echo $?; wait -n; echo $?; wait -n 99999; echo $?
+| s.sh: line 1: jobs: -Z: invalid option
+| jobs: usage: jobs [-lnprs] [jobspec ...] or jobs -x command [args]
+| 2
+| hi
+| 0
+| s.sh: line 1: disown: current: no such job
+| 1
+| s.sh: line 1: disown: %4: no such job
+| 1
+| s.sh: line 1: disown: -Z: invalid option
+| disown: usage: disown [-h] [-ar] [jobspec ... | pid ...]
+| 2
+| s.sh: line 1: bg: no job control
+| 1
+| s.sh: line 1: fg: no job control
+| 1
+| s.sh: line 1: wait: %5: no such job
+| 127
+| s.sh: line 1: wait: pid 99999 is not a child of this shell
+| 127
+| s.sh: line 1: wait: `abc': not a pid or valid job spec
+| 1
+| 127
+| s.sh: line 1: wait: 99999: no such job
+| 127
+
+$ sleep 1 & sleep 2 & jobs %1 | cut -c1-20; jobs 1 | cut -c1-20; jobs ''; echo $?; jobs 9; echo $?; jobs sleep; echo $?; kill %1 %2
+| [1]-  Running       
+| [1]-  Running       
+| s.sh: line 1: jobs: : no such job
+| 1
+| s.sh: line 1: jobs: 9: no such job
+| 1
+| s.sh: line 1: jobs: sleep: ambiguous job spec
+| s.sh: line 1: jobs: sleep: no such job
+| 1
+
+# Options: set, shopt, umask
+
+$ shopt -s xpg_echo; echo 'a\tb'
+| a	b
+
+$ shopt -o -s posix; shopt -o posix; echo $?
+| posix          	on
+| 0
+
+$ umask u=rwx,g=rx,o=; umask
+| 0027
+
+$ set -v; echo a
+| a
+
+$ set -o posix; readonly r=1; r=2; echo after
+| s.sh: line 1: r: readonly variable
+[1]
+
+$ set -- -a; echo $1; set - b; echo $1
+| -a
+| b
+
+$ set +o | head -3
+| set +o allexport
+| set -o braceexpand
+| set +o emacs
+
+$ set -o ignoreeof; echo $?
+| 0
+
+$ shopt -s nullglob; echo /nope*; shopt -s failglob; echo /nope*; echo after
+|
+| s.sh: line 1: no match: /nope*
+[1]
+
+$ shopt -s dotglob; shopt -s nocaseglob; shopt -s extglob; echo ok
+| ok
+
+$ shopt -s inherit_errexit; set -e; x=$(false; echo a); echo $x
+[1]
+
+$ shopt -s compat31; echo $?
+| 0
+
+$ shopt -s sourcepath checkwinsize cmdhist histappend; echo $?
+| 0
+
+# not in the apps
+$ shopt -s autocd; /tmp; pwd
+| s.sh: line 1: /tmp: Is a directory
+| DIR
+
+# not in the apps
+$ shopt -s cdspell; cd /tpm; pwd
+| s.sh: line 1: cd: /tpm: No such file or directory
+| DIR
+
+$ shopt -s shift_verbose; shift 5; echo $?
+| s.sh: line 1: shift: 5: shift count out of range
+| 1
+
+$ shopt -s localvar_unset; x=1; f() { local x=2; unset x; echo ${x-unset}; }; f
+| unset
+
+$ shopt -s nocasematch; case ABC in abc) echo y;; esac; x=ABC; echo ${x/b/-}
+| y
+| A-C
+
+$ shopt -s globasciiranges; shopt -s globskipdots; echo $?
+| 0
+
+$ shopt -s interactive_comments; echo a # b
+| a
+
+$ shopt -s assoc_expand_once; shopt -s array_expand_once; echo $?
+| s.sh: line 1: shopt: array_expand_once: invalid shell option name
+| 1
+
+$ shopt -s noexpand_translation; echo $?
+| 0
+
+$ umask 22; umask g+w; umask; umask u=rwx,g=rx,o=; umask; umask a-x; umask; umask -p; umask -S; umask -p -S
+| 0002
+| 0027
+| 0137
+| umask 0137
+| u=rw,g=r,o=
+| umask -S u=rw,g=r,o=
+
+$ umask 22; umask =rx; umask; umask o+w,g-r; umask; umask z+x; echo $?; umask u*x; echo $?; umask u+q; echo $?
+| 0222
+| 0260
+| s.sh: line 1: umask: `z': invalid symbolic mode operator
+| 1
+| s.sh: line 1: umask: `*': invalid symbolic mode operator
+| 1
+| s.sh: line 1: umask: `q': invalid symbolic mode character
+| 1
+
+$ umask 99; echo $?; umask -Z; echo $?; umask 7777; echo $?; umask 1000; echo $?
+| s.sh: line 1: umask: 99: octal number out of range
+| 1
+| s.sh: line 1: umask: -Z: invalid option
+| umask: usage: umask [-p] [-S] [mode]
+| 2
+| 0
+| 0
+
+$ shopt -o errexit; echo $?; shopt -so pipefail; shopt -o pipefail; echo $?; shopt -qo nounset; echo $?; shopt -po pipefail; shopt -uo pipefail; shopt -o pipefail; shopt -o nope; echo $?; shopt -so nope; echo $?
+| errexit        	off
+| 1
+| pipefail       	on
+| 0
+| 1
+| set -o pipefail
+| pipefail       	off
+| s.sh: line 1: shopt: nope: invalid option name
+| 1
+| s.sh: line 1: shopt: nope: invalid option name
+| 0
+
+$ set +o posix; set -u; shopt -so | grep nounset; shopt -opu | head -3
+| nounset        	on
+| set +o allexport
+| set +o emacs
+| set +o errexit
+
+$ shopt -Z; echo $?; shopt nope; echo $?; shopt -s nope; echo $?
+| s.sh: line 1: shopt: -Z: invalid option
+| shopt: usage: shopt [-pqsu] [-o] [optname ...]
+| 2
+| s.sh: line 1: shopt: nope: invalid shell option name
+| 1
+| s.sh: line 1: shopt: nope: invalid shell option name
+| 1
+
+$ shopt -u patsub_replacement; x=abc; echo ${x/b/[&]}
+| a[&]c
+
+$ shopt -s xpg_echo; echo 'a\tb'; shopt -u xpg_echo; echo 'a\tb'; shopt -s xpg_echo; echo -E 'a\tb'
+| a	b
+| a\tb
+| a\tb
+
+$ declare d; set -u; echo "$d"
+| s.sh: line 1: d: unbound variable
+[1]
+
+$ a=(10 20 30); i=2; echo $((a[i]/a[0])) $((a[i-1]%7)) $((i>1?a[i]:a[0])) $((i<1?a[i++]:a[0])) $i $((0&&a[i++])) $i $((1||a[i++])) $i; set -u; echo $((a[7]))
+> echo $((nope[0]))
+> echo next
+| 3 6 30 10 2 0 2 1 2
+| 0
+| s.sh: line 2: nope: unbound variable
+[1]
+
+$ f() { local -; set -u; echo "$-" | tr -dc u; }; f; echo "[$(echo "$-" | tr -dc u)]"; echo $?
+| u[]
+| 0
+
+$ f() { local - x=1; set -o pipefail; false | true; echo $?; }; f; false | true; echo $?
+| 1
+| 0
+
+$ set -u; f() { local -; set +u; echo "[$nope]"; }; f; echo "[$nope]"; echo no
+| []
+| s.sh: line 1: nope: unbound variable
+[1]
+
+$ shopt -su extglob; echo $?; shopt -s nope extglob; echo $?; shopt extglob nullglob; echo $?; shopt -q extglob nullglob; echo $?; shopt -q extglob; echo $?
+| s.sh: line 1: shopt: cannot set and unset shell options simultaneously
+| 1
+| s.sh: line 1: shopt: nope: invalid shell option name
+| 1
+| extglob        	on
+| nullglob       	off
+| 1
+| 1
+| 0
+
+$ shopt -s extglob; shopt -p extglob nullglob; echo $?; shopt -u nullglob extglob; echo $?; shopt -u extglob nope; echo $?; shopt nope extglob; echo $?; shopt -p nope; echo $?
+| shopt -s extglob
+| shopt -u nullglob
+| 1
+| 0
+| s.sh: line 1: shopt: nope: invalid shell option name
+| 1
+| s.sh: line 1: shopt: nope: invalid shell option name
+| extglob        	off
+| 1
+| s.sh: line 1: shopt: nope: invalid shell option name
+| 1
+
+$ shopt -so nounset pipefail; echo $?; set -o | grep -c on; shopt -uo nounset nope; echo $?; shopt -o nounset pipefail; echo $?; shopt -po nounset pipefail; shopt -oq; echo $?; shopt -q; echo $?
+| 0
+| 7
+| s.sh: line 1: shopt: nope: invalid option name
+| 0
+| nounset        	off
+| pipefail       	on
+| 1
+| set +o nounset
+| set -o pipefail
+| 0
+| 0
+
+$ umask -S 022; umask 22 33; umask; umask ''; echo $?; umask u; echo $?; umask u=g; echo $?; umask +; umask; umask g+,o+w; umask; umask 8; echo $?; umask -; echo $?
+| u=rwx,g=rx,o=rx
+| 0022
+| s.sh: line 1: umask: `': invalid symbolic mode operator
+| 1
+| s.sh: line 1: umask: `': invalid symbolic mode operator
+| 1
+| s.sh: line 1: umask: `g': invalid symbolic mode character
+| 1
+| 0022
+| 0020
+| s.sh: line 1: umask: 8: octal number out of range
+| 1
+| 0
+
+$ umask 22; umask u+x,; echo $?; umask; umask ,u+x; echo $?; umask uu+x-w; echo $?; umask; umask a=; umask; umask ug=rw,o=r; umask; umask -- 077; umask; umask 0x1; echo $?
+| s.sh: line 1: umask: `': invalid symbolic mode operator
+| 1
+| 0022
+| s.sh: line 1: umask: `,': invalid symbolic mode operator
+| 1
+| s.sh: line 1: umask: `-': invalid symbolic mode character
+| 1
+| 0022
+| 0777
+| 0113
+| 0077
+| s.sh: line 1: umask: 0x1: octal number out of range
+| 1
+
+$ echo $-; set -h; echo $? $-; set +h; echo $-; set -b; echo $?; set -P; echo $?; set -k; echo $?; set +k +P +b; echo $-; set -o physical; echo $-
+| hB
+| 0 hB
+| B
+| 0
+| 0
+| 0
+| B
+| BP
+
+$ set -Z; echo $?; set -o nope; echo $?; set +o nope; echo $?; set -eu -Z; echo $? $-; set -; echo $?; set +; echo $?
+| s.sh: line 1: set: -Z: invalid option
+| set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+| 2
+| s.sh: line 1: set: nope: invalid option name
+| 2
+| s.sh: line 1: set: nope: invalid option name
+| 2
+| s.sh: line 1: set: -Z: invalid option
+| set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+| 2 hB
+| 0
+| 0
+
+$ shopt -s shift_verbose; shift 3; echo $?; shopt -u shift_verbose; set -- a b; shift 3; echo $? $#; shift -- 1; echo $1; shift 0; echo $? $1; shift ''; echo $?
+> shift +1; echo $? $#; shift ' 1'; echo $?; shift 1x; echo $?; shift 99999999999999999999; echo $?
+| s.sh: line 1: shift: 3: shift count out of range
+| 1
+| 1 2
+| b
+| 0 b
+| s.sh: line 1: shift: : numeric argument required
+| 1
+| 0 0
+| 1
+| s.sh: line 2: shift: 1x: numeric argument required
+| 1
+| s.sh: line 2: shift: 99999999999999999999: numeric argument required
+| 1
+
+$ unset; echo $?; unset 1x; echo $?; unset -v nope; echo $?; unset -f nope; echo $?; unset -Z; echo $?; unset -fv x; echo $?; export 1x; echo $?; export -Z; echo $?; readonly 1x; echo $?; return; echo $?; local x; echo $?; umask -Z; echo $?
+| 0
+| 0
+| 0
+| 0
+| s.sh: line 1: unset: -Z: invalid option
+| unset: usage: unset [-f] [-v] [-n] [name ...]
+| 2
+| s.sh: line 1: unset: cannot simultaneously unset a function and a variable
+| 1
+| s.sh: line 1: export: `1x': not a valid identifier
+| 1
+| s.sh: line 1: export: -Z: invalid option
+| export: usage: export [-fn] [name[=value] ...] or export -p
+| 2
+| s.sh: line 1: readonly: `1x': not a valid identifier
+| 1
+| s.sh: line 1: return: can only `return' from a function or sourced script
+| 2
+| s.sh: line 1: local: can only be used in a function
+| 1
+| s.sh: line 1: umask: -Z: invalid option
+| umask: usage: umask [-p] [-S] [mode]
+| 2
+
+$ mkdir -p dd && cd dd && : > .h; echo .*; echo .[a-z.]*; echo .?; echo ..*; shopt -s dotglob; echo *; echo ?*; shopt -u globskipdots; echo .*; cd ..; rm -r dd
+| .h
+| .h
+| .h
+| ..*
+| .h
+| .h
+| . .. .h
+
+# not in the apps
+$ mkdir -p dd/s && : > dd/.h; echo dd/.*; echo dd/.*/; echo */.*; for f in dd/.*; do echo "[$f]"; done; shopt -s nullglob; echo dd/s/.* x; rm -r dd
+| dd/.h
+| dd/.*/
+| dd/.h
+| [dd/.h]
+| x
+
+$ set -h; set +h; set -b; set -k; set -m; set +m; echo $?; set -n; echo not printed
+| 0
+
+$ set -o noexec
+> echo not printed
+
+$ set -Zx; echo $?; echo on; set -e -Z; echo $? $-; set -uZ; echo $?; echo ${nope-unset} $-
+| s.sh: line 1: set: -Z: invalid option
+| set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+| 2
+| on
+| s.sh: line 1: set: -Z: invalid option
+| set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+| 2 hB
+| s.sh: line 1: set: -Z: invalid option
+| set: usage: set [-abefhkmnptuvxBCEHPT] [-o option-name] [--] [-] [arg ...]
+| 2
+| unset hB
+
+$ set -P; cd /tmp; ln -sfn /usr lnk; cd lnk; pwd; cd ..; pwd; set +P; cd /tmp/lnk; pwd; cd ..; pwd; rm -f /tmp/lnk
+| /usr
+| /
+| /tmp/lnk
+| /tmp
+
+$ times -Z; echo $?; caller; echo $?; f() { caller; caller 0; caller 5; echo $?; }; f; caller -Z; echo $?; caller x; echo $?; type cd echo nope if; echo $?; type; echo $?; hash; echo $?; umask x; echo $?
+| s.sh: line 1: times: -Z: invalid option
+| times: usage: times
+| 2
+| 0 NULL
+| 0
+| 1 s.sh
+| 1 main s.sh
+| 1
+| s.sh: line 1: caller: -Z: invalid option
+| caller: usage: caller [expr]
+| 2
+| s.sh: line 1: caller: x: invalid number
+| caller: usage: caller [expr]
+| 2
+| cd is a shell builtin
+| echo is a shell builtin
+| s.sh: line 1: type: nope: not found
+| if is a shell keyword
+| 1
+| 0
+| hash: hash table empty
+| 0
+| s.sh: line 1: umask: `x': invalid symbolic mode operator
+| 1
+
+$ set -u; a=(); echo ${a[0]}
+| s.sh: line 1: a[0]: unbound variable
+[1]
+
+$ set -u; a=(1); echo ${a[3]}
+| s.sh: line 1: a[3]: unbound variable
+[1]
+
+$ set -u; declare -A m; echo ${m[x]}; echo no
+| s.sh: line 1: m[x]: unbound variable
+[1]
+
+$ set -u; declare -A m; k=x; echo ${m[$k]}; echo no
+| s.sh: line 1: m[$k]: unbound variable
+[1]
+
+$ set -u; a=(1); i=2; echo "${a[i+1]}"; echo no
+| s.sh: line 1: a[i+1]: unbound variable
+[1]
+
+$ set -u; a=(1); echo ${#a[3]}
+| 0
+
+$ set -u; a=(1); echo ${a[3]%x}
+| s.sh: line 1: a[3]: unbound variable
+[1]
+
+$ set -u; echo ${b[1]}
+| s.sh: line 1: b[1]: unbound variable
+[1]
+
+$ set -u; echo ${b[@]} ${#b[@]}; echo ok
+| s.sh: line 1: b: unbound variable
+[1]
+
+$ set -u; echo $b
+| s.sh: line 1: b: unbound variable
+[1]
+
+$ set -u; echo ${b^^}
+| s.sh: line 1: b: unbound variable
+[1]
+
+$ set -u; echo ${#b[@]}; echo no
+| s.sh: line 1: b: unbound variable
+[1]
+
+$ set -u; a=(); echo ${#a[@]}; a=(1); echo ${#a[3]} ${#a[0]} ${#a[@]} ${#a}
+| 0
+| 0 1 1 1
+
+$ set -u; echo ${#@} ${#*} ${#} ${#?}; echo ${#1}; echo no
+| 0 0 0 1
+| s.sh: line 1: 1: unbound variable
+[1]
+
+$ set -u; echo "${b[@]}" "${b[*]}" ${!b[@]} ${b[@]:1} ${b[@]%x} ${b[@]+x} ${b[@]-y}; for i in "${b[@]}"; do :; done; echo ok
+|  y
+| ok
+
+# Names of commands, their options, and the folders
+
+$ exit abc
+| s.sh: line 1: exit: abc: numeric argument required
+[2]
+
+$ enable -n echo; type -t echo
+| file
+
+$ history | head -1
+
+$ caller; f() { caller 0; }; f
+| 0 NULL
+| 1 main s.sh
+
+$ cd -e /tmp; echo $?
+| 0
+
+$ command -p ls /dev/null
+| /dev/null
+
+$ exec -c env | head -2
+
+# not in the apps
+$ (exec -a zzz bash -c 'echo $0')
+| zzz
+
+$ hash -r; hash; echo $?
+| hash: hash table empty
+| 0
+
+$ history -c; echo $?
+| 0
+
+$ history -s a b; history
+|     1  a b
+
+$ let 'x=5' 'y=x*2'; echo $x $y
+| 5 10
+
+$ popd; echo $?
+| s.sh: line 1: popd: directory stack empty
+| 1
+
+$ pushd /tmp /usr; echo $?
+| s.sh: line 1: pushd: too many arguments
+| 1
+
+# not in the apps
+$ pwd -P; pwd -L > /dev/null; echo $?
+| DIR
+| 0
+
+$ return 3; echo $?
+| s.sh: line 1: return: can only `return' from a function or sourced script
+| 2
+
+$ shift 5; echo $?
+| 1
+
+$ source /dev/null a b; echo $?
+| 0
+
+$ test a -nt b; test -v PATH; echo $?
+| 0
+
+$ times | head -1 | cut -c1-2
+| 0m
+
+$ unalias -a; echo $?
+| 0
+
+$ f() { :; }; unset -f f; type -t f; echo $?
+| 1
+
+$ exec 3<> /dev/null; echo $?
+| 0
+
+$ until false; do echo a; break; done
+| a
+
+$ cd -L /tmp && pwd
+| /tmp
+
+$ let 'a[2]=5'; echo ${a[2]}
+| 5
+
+$ IFS=-; set -- a b; f() { return ${#}; }; f $*; echo $?; x=("$*"); echo ${#x[@]} "${x[0]}"; x=(${*}); echo ${#x[@]}
+| 2
+| 1 a-b
+| 2
+
+$ IFS=-; set -- a b; time_x=$* true; x=$* env | grep ^x=; x=$* eval 'echo "$x"'
+| x=a-b
+| a-b
+
+$ IFS=-; set -- a b; select_x=1; let "q=$#"; test $* = a-b; echo $?; [ "$*" = a-b ]; echo $?
+| s.sh: line 1: test: too many arguments
+| 2
+| 0
+
+$ exec 5< /dev/null; exec {fd[2]}< /dev/null; echo ${!fd[@]}; exec {bad-name}< /dev/null; echo $?
+| 2
+| s.sh: line 1: exec: {bad-name}: not found
+[127]
+
+$ IFS=-; set -- 1 2; echo $(($*)); (( y = $* )); echo $y; let z=$*; echo $z; echo $(( ${#} ))
+|  1
+|  1
+| 1
+| 2
+
+$ declare -f nofn; echo $?; type -t nofn; echo $?; x=(1); x[1]=; echo ${#x[@]}; echo "${x[*]}"; unset 'x[0]'; echo ${#x[@]}
+| 1
+| 1
+| 2
+| 1 
+| 1
+
+$ declare -A m; m['x y']=1; m["x y"]+=2; m[x y]+=3; echo "${m[x y]}"; m[a'b c'd]=4; echo "${m[ab cd]}"; m[a\ b]=5; echo "${m[a b]}"; m[a\]b]=6; echo "${m['a]b']}"
+| 123
+| 4
+| 5
+| 6
+
+$ declare -i n; n[1]=2+3; n[1]+=4; n[2]+=2*2; declare -p n; declare -u u; u[1]=ab; u[1]+=cd; declare -p u; u+=(ef [5]=gh); declare -p u
+| declare -ai n=([1]="9" [2]="4")
+| declare -au u=([1]="ABCD")
+| declare -au u=([1]="ABCD" [2]="EF" [5]="GH")
+
+$ declare -A m; m[k]=5; x='m[k]'; echo $((x)) $((x+1)); y='m[$z]'; z=k; echo $((y))
+> echo "next $?"; let 'm[k]+=1' 'm[a b]=7'; echo ${m[k]} "${m[a b]}"; let m[$z]=9; echo ${m[k]}
+| 5 6
+| 5
+| next 0
+| 6 7
+| 9
+
+$ x=1; declare -i x+=2; echo $x; f() { local -i n=2; local n+=3; echo $n; local -i n+=1+1; echo $n; }; f; a=(ab cd); declare -u a; a+=(ef); echo ${a[@]}; declare -i b=(1 2); declare b+=(3+3); declare -p b
+| 3
+| 5
+| 7
+| ab cd EF
+| declare -ai b=([0]="1" [1]="2" [2]="6")
+
+$ declare -A m; k=x; let 'm[$k]=5'; declare -p m; i=1; let 'a[$i]=7'; declare -p a; let 'm[p q]=2' 'm["r s"]=3'; echo ${#m[@]} ${m[p q]} ${m[r s]}
+| declare -A m=([x]="5" )
+| declare -a a=([1]="7")
+| 3 2 3
+
+$ declare -i a=(1+1 2+2); declare -p a
+> declare -u u=(ab [3]=cd); declare -p u
+> declare -A -l m=([A]=BC); declare -p m
+| declare -ai a=([0]="2" [1]="4")
+| declare -au u=([0]="AB" [3]="CD")
+| declare -Al m=([A]="bc" )
+
+$ declare -A m=([a]=1); m=x true; declare -p m; m=x eval 'echo $m'; declare -p m
+| declare -A m=([a]="1" )
+| x
+| declare -A m=([a]="1" )
+
+$ a=(1 2); let "a[1/0]"; echo "went on $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+$ a=(1 2); let "a[1/0]=4"; echo "went on $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+$ exec {fd}>f; echo $((fd>9)); exec {fd}>&-; readonly r=1; exec {r}>f; echo "went on $?"; : {a[2]}>f; echo ${!a[@]}
+| 1
+| s.sh: line 1: r: readonly variable
+| s.sh: line 1: r: cannot assign fd to variable
+| went on 1
+| 2
+
+$ (exit abc); echo $?; f() { return abc; }; f; echo $?; (exit 1 2); echo $?; f() { return 1 2; }; f; echo $?; (exit 256); echo $?; (exit -1); echo $?; f() { return -1; }; f; echo $?
+| s.sh: line 1: exit: abc: numeric argument required
+| 2
+| s.sh: line 1: return: abc: numeric argument required
+| 2
+| s.sh: line 1: exit: too many arguments
+| 1
+| s.sh: line 1: return: too many arguments
+[1]
+
+$ shift 5; echo $?; shift -1; echo $?; shift abc; echo $?; set -- a b c; shift 2; echo $1; shift 2; echo $? $1; shift 1 2; echo $?
+| 1
+| s.sh: line 1: shift: -1: shift count out of range
+| 1
+| s.sh: line 1: shift: abc: numeric argument required
+| 1
+| c
+| 1 c
+| s.sh: line 1: shift: too many arguments
+[1]
+
+$ logout; echo $?; logout 3; echo $?
+| s.sh: line 1: logout: not login shell: use `exit'
+| 1
+| s.sh: line 1: logout: not login shell: use `exit'
+| 1
+
+$ exit 1 2
+> echo "still $?"
+| s.sh: line 1: exit: too many arguments
+| still 1
+
+$ f() { exit 3 4; }; f; echo same
+> echo "next $?"
+| s.sh: line 1: exit: too many arguments
+| next 1
+
+# not in the apps
+$ type -Z; echo $?; type nope; echo $?; type -a echo | head -1; type -p ls | sed 's,.*/,,'; type -P echo | sed 's,.*/,,'; type -t nope; echo $?; type -f cd; type if; type -a if nope; echo $?; command -V if; command -V nope; echo $?; command -Z; echo $?; command -v nope; echo $?
+| s.sh: line 1: type: -Z: invalid option
+| type: usage: type [-afptP] name [name ...]
+| 2
+| s.sh: line 1: type: nope: not found
+| 1
+| echo is a shell builtin
+| ls
+| echo
+| 1
+| cd is a shell builtin
+| if is a shell keyword
+| if is a shell keyword
+| s.sh: line 1: type: nope: not found
+| 1
+| if is a shell keyword
+| s.sh: line 1: command: nope: not found
+| 1
+| s.sh: line 1: command: -Z: invalid option
+| command: usage: command [-pVv] command [arg ...]
+| 2
+| 1
+
+$ alias -Z; echo $?; alias nope; echo $?; alias a=b c='d e'; alias; alias a; alias -p; unalias a; unalias nope; echo $?; unalias -Z; echo $?; unalias; echo $?; unalias -a; alias; alias 1x=2; echo $?; alias 'a b=c'; echo $?
+| s.sh: line 1: alias: -Z: invalid option
+| alias: usage: alias [-p] [name[=value] ... ]
+| 2
+| s.sh: line 1: alias: nope: not found
+| 1
+| alias a='b'
+| alias c='d e'
+| alias a='b'
+| alias a='b'
+| alias c='d e'
+| s.sh: line 1: unalias: nope: not found
+| 1
+| s.sh: line 1: unalias: -Z: invalid option
+| unalias: usage: unalias [-a] name [name ...]
+| 2
+| unalias: usage: unalias [-a] name [name ...]
+| 2
+| 0
+| s.sh: line 1: alias: `a b': invalid alias name
+| 1
+
+$ eval -- echo hi; echo $?; eval -- 'echo a; echo b'; eval ''; echo $?; false; eval; echo $?; false; eval ''; echo $?; x='-n'; eval echo "$x" q; echo
+| hi
+| 0
+| a
+| b
+| 0
+| 0
+| 0
+| q
+
+$ source; echo $?; . ; echo $?; source -Z; echo $?; . -- /dev/null; echo $?; echo 'echo "[$*]"' > s1; . ./s1 a b; . s1 c; echo $?; mkdir -p d1; . ./d1; echo $?; . nope; echo $?; rm -rf s1 d1
+| s.sh: line 1: source: filename argument required
+| source: usage: source filename [arguments]
+| 2
+| s.sh: line 1: .: filename argument required
+| .: usage: . filename [arguments]
+| 2
+| s.sh: line 1: source: -Z: invalid option
+| source: usage: source filename [arguments]
+| 2
+| 0
+| [a b]
+| [c]
+| 0
+| s.sh: line 1: .: ./d1: is a directory
+| 1
+| s.sh: line 1: nope: No such file or directory
+| 1
+
+$ let; echo $?; let 1+; echo $?; let 0; echo $?; let -- 1; echo $?; let 'x = 5' 'y = x * 2'; echo $x $y $?; let x=0; echo $?
+| s.sh: line 1: let: expression expected
+| 1
+| s.sh: line 1: let: 1+: syntax error: operand expected (error token is "+")
+| 1
+| 1
+| 0
+| 5 10 0
+| 1
+
+$ test -Z; echo $?; test a b; echo $?; test a b c; echo $?; test a = ; echo $?; [ a = a; echo $?; [ ]; echo $?; [ a ]; echo $?; [ ! ]; echo $?; [ -f ]; echo $?; [ a -eq 1 ]; echo $?; [ 1 -eq 1 -a ]; echo $?; [ -t x ]; echo $?
+| 0
+| s.sh: line 1: test: a: unary operator expected
+| 2
+| s.sh: line 1: test: b: binary operator expected
+| 2
+| s.sh: line 1: test: a: unary operator expected
+| 2
+| s.sh: line 1: [: missing `]'
+| 2
+| 1
+| 0
+| 0
+| 0
+| s.sh: line 1: [: a: integer expression expected
+| 2
+| s.sh: line 1: [: argument expected
+| 2
+| 1
+
+$ builtin; echo $?; builtin nope; echo $?; builtin -Z; echo $?; builtin echo x; builtin -- echo y; command; echo $?; command -p echo y; command -- echo z; command -Z x; echo $?; command nope; echo $?
+| 0
+| s.sh: line 1: builtin: nope: not a shell builtin
+| 1
+| s.sh: line 1: builtin: -Z: invalid option
+| builtin: usage: builtin [shell-builtin [arg ...]]
+| 2
+| x
+| y
+| 0
+| y
+| z
+| s.sh: line 1: command: -Z: invalid option
+| command: usage: command [-pVv] command [arg ...]
+| 2
+| s.sh: line 1: nope: command not found
+| 127
+
+$ unset; echo $?; unset 1x; echo $?; unset -f nope; echo $?; unset -fv x; echo $?; f() { echo f; }; f=5; unset f; type -t f; echo ${f-unset}; unset f; type -t f; echo $?; unset -v 'a b'; echo $?; unset -n x; echo $?
+| 0
+| 0
+| 0
+| s.sh: line 1: unset: cannot simultaneously unset a function and a variable
+| 1
+| function
+| unset
+| 1
+| s.sh: line 1: unset: `a b': not a valid identifier
+| 1
+| 0
+
+$ return; echo $?; return 5; echo $?; local x; echo $?; f() { return -- 3; }; f; echo $?; f() { return ''; }; f; echo $?; f() { return 1x; }; f; echo $?
+| s.sh: line 1: return: can only `return' from a function or sourced script
+| 2
+| s.sh: line 1: return: can only `return' from a function or sourced script
+| 2
+| s.sh: line 1: local: can only be used in a function
+| 1
+| 3
+| s.sh: line 1: return: : numeric argument required
+| 2
+| s.sh: line 1: return: 1x: numeric argument required
+| 2
+
+$ alias 1x=2; echo $?; alias 'a b=c'; echo $?; alias a/b=c; echo $?; alias x; echo $?; unalias; echo $?; unalias -Z; echo $?; alias -p; alias e=; alias e; alias 'q=it'"'"'s'; alias q
+| 0
+| s.sh: line 1: alias: `a b': invalid alias name
+| 1
+| s.sh: line 1: alias: `a/b': invalid alias name
+| 1
+| s.sh: line 1: alias: x: not found
+| 1
+| unalias: usage: unalias [-a] name [name ...]
+| 2
+| s.sh: line 1: unalias: -Z: invalid option
+| unalias: usage: unalias [-a] name [name ...]
+| 2
+| alias 1x='2'
+| alias e=''
+| alias q='it'\''s'
+
+$ history -d x; echo $?; history -d 5; echo $?; history -d ''; echo $?; history -d 1x; echo $?
+| s.sh: line 1: history: x: history position out of range
+| 1
+| s.sh: line 1: history: 5: history position out of range
+| 1
+| s.sh: line 1: history: : history position out of range
+| 1
+| s.sh: line 1: history: 1x: history position out of range
+| 1
+
+# Associative arrays
+
+$ declare -A m; m[a=b]=1; echo ${m[a=b]}
+| 1
+
+$ declare -A m; m[b b]=2; echo "${m[b b]}"
+| 2
+
+$ declare -A m=(k1 v1 k2 v2); echo ${m[k1]}
+| v1
+
+$ declare -A m=([a]=1 [b]=2); echo ${#m[@]} ${m[b]}
+| 2 2
+
+$ f() { declare -A m; m[a]=1; echo ${m[a]}; }; f
+| 1
+
+$ f() { local -A m=([a]=1); echo ${m[a]}; }; f
+| 1
+
+$ IFS=-; set -- a b; m=([1]=$* [2]="$*"); echo "${m[1]}" "${m[2]}"; m=($*); echo ${#m[@]}; declare -A h=([k]=$*); echo "${h[k]}"
+| a-b a-b
+| 2
+| a-b
+
+$ declare -A m; m[b b]=2; echo "${!m[@]}"; m["c d"]=3; echo ${#m[@]}; m[$x]=4 2>/dev/null; m['e f']+=5; echo "${m[e f]}" "${m['e f']}"
+| b b
+| 2
+| s.sh: line 1: m[$x]: bad array subscript
+[1]
+
+$ declare -A m=([b c]=2 [d]="x y" ["e f"]=3); echo ${#m[@]} "${m[b c]}" "${m[e f]}"
+| 3 2 3
+
+$ declare -A m=(k1 v1 k2 v2); echo ${#m[@]} ${m[k1]} ${m[k2]}; m=(a b c); echo ${#m[@]} "[${m[c]}]"; m+=(d e); echo ${m[d]}
+| 2 v1 v2
+| 2 []
+| e
+
+$ declare -A m; m[a=b]=1; echo "${!m[@]}"; m[x]y=2; echo $?; m[a]b]=3; echo $?
+| a=b
+| s.sh: line 1: m[x]y=2: command not found
+| 127
+| s.sh: line 1: m[a]b]=3: command not found
+| 127
+
+$ declare -A c; for w in a b a "don't" "don't" x=y x=y; do c[$w]=$(( ${c[$w]:-0} + 1 )); done; for w in a b "don't" x=y; do echo "$w ${c[$w]}"; done
+| a 2
+| b 1
+| don't 2
+| x=y 2
+
+$ declare -A c; for w in a b a "don't" x=y; do (( c[$w]++ )); done; for w in a b x=y; do echo "$w ${c[$w]}"; done
+| a 2
+| b 1
+| x=y 1
+
+$ declare -A m=(['a=b']=1 [$'t\tb']=2 ["q'q"]=3); echo ${#m[@]} "${m['a=b']}" "${m[$'t\tb']}" "${m["q'q"]}"; declare -A n; for k in "${!m[@]}"; do n[$k]=${m[$k]}; done; echo ${#n[@]}
+| 3 1 2 3
+| 3
+
+$ declare -A m; k='x]=y'; m[$k]=1; for q in "${!m[@]}"; do echo "<$q>"; done; m['p]=q']=2; echo ${#m[@]} "${m['p]=q']}"
+| <x]=y>
+| 2 2
+
+$ declare -A m; m[a]=1 m[b]=2; x=5 m[$x]=6; echo ${#m[@]} ${m[5]}; m[$(echo k)]=$(echo v); echo ${m[k]}; m[`echo j`]=`echo u`; echo ${m[j]}; m[a$x"b c"]=7; echo "${m[a5b c]}"
+| 3 6
+| v
+| u
+| 7
+
+$ declare -A m; m[ a ]=1; echo "<${!m[@]}>" "${m[ a ]}" "[${m[a]}]"; m[@]=x; echo $?; m[*]=y; echo $? ${#m[@]}
+| < a > 1 []
+| 0
+| 0 3
+
+$ declare -A m; m[]=1; echo "$?"; echo on; e=; m[$e]=2; echo "$? ${#m[@]}"; echo on2; m['']=3; echo "$? ${#m[@]}"
+| s.sh: line 1: m[]: bad array subscript
+[1]
+
+$ declare -A m=($(echo a b c)); echo "${#m[@]} <${!m[@]}>"; x="p q"; declare -A n=($x r); echo "${#n[@]} <${!n[@]}> ${n[p q]}"; declare -A o=("$x" 1 y); echo "${#o[@]} [${o[p q]}] [${o[y]}]"
+| 1 <a b c>
+| 1 <p q> r
+| 2 [1] []
+
+$ declare -A m=(a 1 [b]=2 c); echo $? ${#m[@]}; for k in "${!m[@]}"; do echo "$k=${m[$k]}"; done | sort
+| 0 2
+| [b]=2=c
+| a=1
+
+$ declare -A m=([a]=1 b 2); echo $? ${#m[@]}; for k in "${!m[@]}"; do echo "$k=${m[$k]}"; done | sort
+| s.sh: line 1: m: 'b': must use subscript when assigning associative array
+| s.sh: line 1: m: '2': must use subscript when assigning associative array
+| 0 1
+| a=1
+
+$ a=("[1]=x" '[2]'=y [ 3 ] [x y]z); echo "${#a[@]}: ${a[0]}|${a[1]}|${a[2]}|${a[3]}"; k='a b'; declare -A m=([$k]=1 ["$k c"]=2 ['d e']=3); echo "${#m[@]} ${m[$k]} ${m[a b c]} ${m[d e]}"
+| 4: [1]=x|[2]=y|[ 3 ]|[x y]z
+| 3 1 2 3
+
+$ declare -A m; m[]=1; echo same\necho "next $?"; e=; m[$e]=2; echo same\necho "next $? ${#m[@]}"; m['']=3; echo same\necho "next $? ${#m[@]}"; m["$e"]=3; echo same\necho "next $? ${#m[@]}"
+| s.sh: line 1: m[]: bad array subscript
+[1]
+
+$ declare -A m; m[a]=1; echo ${m[ a ]:-none} ${m["a"]} ${m['a']} ${m[\a]}; k=a; echo ${m[$k]} ${m["$k"]} ${#m[$k]} ${m[$k]:-x} ${m[b]:-dflt}; echo "${m['a']}" "${m[\a]}"
+| none 1 1 1
+| 1 1 1 1 dflt
+| 1 1
+
+$ declare -A m; for w in "it's" 'a"b' 'x\\y' 'p]q'; do (( m[$w]++ )); (( m[$w] += 2 )); echo "${m[$w]} ${#m[@]}"; done 2>&1
+| 3 1
+| 3 2
+| 3 3
+| 3 4
+
+$ declare -A m; m=(); m[x y]=1; echo ${#m[@]} "${!m[@]}"; m=([q]=1); m=(); m['a b']=2; echo "${!m[@]}"; unset 'm[a b]'; echo ${#m[@]}; m[z w]=1; echo "${!m[@]}"
+| 1 x y
+| a b
+| 0
+| z w
+
+$ declare -A m; declare m[a]=1 'm[b c]=2'; k='d e'; declare "m[$k]=3"; echo ${#m[@]} "${m[a]}${m[b c]}${m[d e]}"; declare -A n[x]=1; declare -p n; declare m[a]+=5; echo ${m[a]}
+| 3 123
+| declare -A n=([x]="1" )
+| 15
+
+$ declare -A m; m[]=1
+> echo "next $?"
+| s.sh: line 1: m[]: bad array subscript
+| next 1
+
+$ declare -A m; e=; m[$e]=2
+> echo "next $?"
+| s.sh: line 1: m[$e]: bad array subscript
+| next 1
+
+$ declare -A m; m['']=3
+> echo "next $?"; e=; m["$e"]=3
+> echo "next $?"
+| s.sh: line 1: m['']: bad array subscript
+| next 1
+| s.sh: line 2: m["$e"]: bad array subscript
+| next 1
+
+$ declare -A m; k='$(echo hi)'; m[$k]=1; echo "${!m[@]}"; a=(1 2); k='$(echo 1)'; echo ${a[$k]}
+> echo "next $?"; a[$k]=9
+> echo "next $?"
+| $(echo hi)
+| s.sh: line 1: $(echo 1): syntax error: operand expected (error token is "$(echo 1)")
+| next 1
+| s.sh: line 2: $(echo 1): syntax error: operand expected (error token is "$(echo 1)")
+| next 1
+
+$ declare 'a[1 + 1]=x'; declare -p a; i=2; declare a[i+1]=y a[$i]=z; declare -p a; declare "b[0]=1" b[1]+=2 b[1]+=3; declare -p b; declare -a c[2]; declare -p c; declare -A d[k]=1 'd[a b]=2' "d[c]d]=3"; for k in "${!d[@]}"; do echo "$k=${d[$k]}"; done | sort
+| declare -a a=([2]="x")
+| declare -a a=([2]="z" [3]="y")
+| declare -a b=([0]="1" [1]="23")
+| declare -a c
+| s.sh: line 1: declare: `d[c]d]=3': not a valid identifier
+| a b=2
+| k=1
+
+$ declare -A m; k='$(echo hi >&2)'; m[$k]=1; ((m[$k]++)); echo "${m[$k]}"; k='x`echo no >&2`'; m[$k]=1; (( m[$k] += 1 )); echo "${m[$k]}" "$((m[$k]+1))"
+| 2
+| 2 3
+
+$ declare -A m=([x]=1 [y]=2); f() { local m=5; echo $m; }; f; echo "${m[x]} ${m[y]} ${#m[@]}"; g() { local m=(7 8); echo ${m[@]} ${!m[@]}; }; g; echo "${m[x]} ${m[y]} ${#m[@]}"
+| 5
+| 1 2 2
+| 7 8 0 1
+| 1 2 2
+
+$ declare -A m=([a]=1); declare -A m; echo ${#m[@]}; a=(1 2); declare -A a; echo $?; declare -p a; x=5; declare -A x; declare -p x; y=5; declare -a y; declare -p y; declare -a m; echo $?; declare -A z=q; declare -p z
+| 1
+| s.sh: line 1: declare: a: cannot convert indexed to associative array
+| 1
+| declare -a a=([0]="1" [1]="2")
+| declare -A x=([0]="5" )
+| declare -a y=([0]="5")
+| s.sh: line 1: declare: m: cannot convert associative to indexed array
+| 1
+| declare -A z=([0]="q" )
+
+$ f() { local -A m=([a b]=1 [c]=2); m[d e]=3; g; for k in "${!m[@]}"; do echo "$k=${m[$k]}"; done | sort; echo "${#m[@]}"; }; g() { m[new]=9; local -A m; m[inner]=1; echo "${!m[@]}"; h; echo "${#m[@]}"; }; h() { local m=(1 2 3); echo ${#m[@]}; }; f; echo "${#m[@]}"
+| inner
+| 3
+| 1
+| a b=1
+| c=2
+| d e=3
+| new=9
+| 4
+| 0
+
+$ f() { declare -A seen; local i; for i in a b a c b a; do ((seen[$i]++)); done; for i in "${!seen[@]}"; do echo $i ${seen[$i]}; done | sort; }; f; f; declare -p seen
+| a 3
+| b 2
+| c 1
+| a 3
+| b 2
+| c 1
+| s.sh: line 1: declare: seen: not found
+[1]
+
+$ f() { local -A m; m[x]=1; (m[y]=2; echo ${#m[@]}); echo ${#m[@]} $(m[z]=1; echo ${#m[@]}); m=(); m[q r]=1; echo "${!m[@]}"; unset m; echo "${m[x]-gone}"; }; f
+| 2
+| 1 2
+| q r
+| gone
+
+$ f() { if (( $1 > 0 )); then local -A m; m[$1]=$1; f $(($1-1)); echo "$1: ${!m[@]}"; fi; }; f 3
+| 1: 1
+| 2: 2
+| 3: 3
+
+$ declare -a a=x b[2]=y; declare -p a b; declare -a 'c=(1 2)'; declare -p c; declare "d=(1 2)"; declare -p d; e='(1 2)'; declare -a f=$e; declare -p f; declare -A g='([k]=v)'; declare -p g
+| declare -a a=([0]="x")
+| declare -a b=([2]="y")
+| declare -a c=([0]="1" [1]="2")
+| declare -- d="(1 2)"
+| declare -a f=([0]="1" [1]="2")
+| declare -A g=([k]="v" )
+
+$ declare -A m=(a=1 b=2); declare -p m; x=b; declare -A n=([a]=1 $x 2); declare -p n; i=-9; a=([$i]=q r); declare -p a
+| declare -A m=([a=1]="b=2" )
+| s.sh: line 1: n: '$x': must use subscript when assigning associative array
+| s.sh: line 1: n: '2': must use subscript when assigning associative array
+| declare -A n=([a]="1" )
+| s.sh: line 1: [-9]=q: bad array subscript
+| declare -a a=([0]="r")
+
+$ unset 'nope[1]'; echo $?; a=(1 2); unset 'a[@]'; declare -p a; a=(1 2); unset 'a[*]'; declare -p a; declare -A m=([x]=1 ["@"]=2); unset 'm[@]'; declare -p m; unset 'm[*]'; declare -p m; unset 1a; echo $?; unset a-b; echo $?; x=1; unset 'x[@]'; echo ${x-gone}
+| 0
+| declare -a a=()
+| declare -a a=()
+| declare -A m=([x]="1" )
+| declare -A m=([x]="1" )
+| 0
+| 0
+| s.sh: line 1: unset: x: not an array variable
+| 1
+
+$ f() { local x=1; declare -g x=5; echo $x; }; x=0; f; echo $x; g() { local a=(1); declare -ga a=(7 8); echo ${a[@]}; }; g; echo ${a[@]}; h() { declare -gA m; m[a b]=1; declare -g n=4; }; h; declare -p m n
+| 1
+| 5
+| 1
+| 7 8
+| declare -A m=(["a b"]="1" )
+| declare -- n="4"
+
+$ declare -A m; m[x]=1; m[y]=2; unset 'm[x]'; declare -p m; f() { local m=1; }; f; declare -p m; a=(1 2 3); unset 'a[1]'; f() { local a=1; }; f; declare -p a
+| declare -A m=([y]="2" )
+| declare -A m=([y]="2" )
+| declare -a a=([0]="1" [2]="3")
+
+$ x='$(echo hi >&2)'; a=(1); echo $((a[$x])); echo "s $?"; declare -A m; ((m[$x]=2)); declare -p m
+> echo next
+| s.sh: line 1: $(echo hi >&2): syntax error: operand expected (error token is "$(echo hi >&2)")
+| next
+
+$ declare -A m=([a b]=3); echo $((m[a b]+1)) $((m["a b"]+1)) $((m['a b']+1)); x="a b"; echo $((m[$x]*2)) $((m["$x"]*2)); ((m[a b]*=2)); echo ${m[a b]}; n=m; echo $((${n}[a b]))
+| 4 4 4
+| 6 6
+| 6
+| 6
+
+$ declare -A m=([x]=1); echo $((m[x]+m[y])); ((m[y]=m[x]+5, m[z]=m[y]*2)); echo ${m[y]} ${m[z]}; a=(4 5 6); ((a[m[x]]=9)); echo ${a[@]}; ((m[${a[1]}]=3)); echo ${m[9]}; ((m[$((1+1))]=4)); echo ${m[2]}
+| 1
+| 6 12
+| 4 9 6
+| 3
+| 4
+
+$ declare -A m=([x]=); echo $((m[x]+1)); m[y]="2+3"; echo $((m[y]*2)); m[r]='m[r]'; echo $((m[r]))
+> echo next
+| 1
+| 10
+| s.sh: line 1: m[r]: expression recursion level exceeded (error token is "m[r]")
+| next
+
+$ declare -A m; k='a b'; m[$k]=1; for ((m[i]=0; m[i]<3; m[i]++)); do echo -n "${m[i]} "; done; echo; if ((m[$k] == 1 && m[i] == 3)); then echo yes; fi; while ((m[$k]++ < 4)); do :; done; echo ${m[$k]}; x=$((m[$k]*=2)); echo $x; echo ${a[m[$k]-9]-empty}; a=(1 2 3); echo ${a[m[$k]-10]}
+| 0 1 2 
+| yes
+| 5
+| 10
+| empty
+| 1
+
+$ readonly -a x=5; declare -p x
+> readonly -A y=5; declare -p y
+> readonly -a z=(1 2); declare -p z
+> readonly -A w=([a]=1); declare -p w
+| declare -ar x=([0]="5")
+| declare -Ar y=([0]="5" )
+| declare -ar z=([0]="1" [1]="2")
+| declare -Ar w=([a]="1" )
+
+$ declare x; echo $?; declare -p x; x=; declare -p x
+> declare -a a; declare -p a; a=(); declare -p a
+> declare -A m; declare -p m; m=(); declare -p m; m[x]=1; unset 'm[x]'; declare -p m
+| 0
+| declare -- x
+| declare -- x=""
+| declare -a a
+| declare -a a=()
+| declare -A m
+| declare -A m=()
+| declare -A m=()
+
+$ declare -g gg=1; echo $gg
+> f() { declare -g -i n=1+2; declare -g -r rr=4; declare -gx ex=5; declare -gA mm=([k]=v); declare -ga aa=(1 2); }; f; declare -p n rr ex mm aa
+| 1
+| declare -i n="3"
+| declare -r rr="4"
+| declare -x ex="5"
+| declare -A mm=([k]="v" )
+| declare -a aa=([0]="1" [1]="2")
+
+$ m=1; declare -A m; declare -p m
+> x="(1 2)"; declare -a x; declare -p x
+> e=; declare -a e; declare -p e
+| declare -A m=([0]="1" )
+| declare -a x=([0]="(1 2)")
+| declare -a e=([0]="")
+
+$ a=(x y); declare "a=(1 2)"; declare -p a
+> b=(x y); declare b="(3 4)"; declare -p b
+> declare -a c; declare "c=(5 6)"; declare -p c
+> declare -A m=([k]=v); declare "m=([z]=1)"; declare -p m
+| declare -a a=([0]="1" [1]="2")
+| declare -a b=([0]="3" [1]="4")
+| declare -a c=([0]="5" [1]="6")
+| declare -A m=([z]="1" )
+
+$ k='$(echo RUN >&2)'; declare -A m; declare m[$k]=3; declare -p m
+| RUN
+| s.sh: line 1: m[$(echo RUN >&2)]: bad array subscript
+| declare -A m
+
+$ declare -A m; for w in 'p]q' "it's" 'x\\y' 'a b' ' lead' '$h' '~' '*' '@' '#' 'a;b' 'k=v'; do ((m[$w]++)); m[$w]+=5; done; echo ${#m[@]}; for w in 'p]q' "it's" 'x\\y' 'a b' ' lead' '$h' '~' '*' '@' '#' 'a;b' 'k=v'; do echo "$w ${m[$w]}"; done
+| 12
+| p]q 15
+| it's 15
+| x\\y 15
+| a b 15
+|  lead 15
+| $h 15
+| ~ 15
+| * 15
+| @ 15
+| # 15
+| a;b 15
+| k=v 15
+
+$ declare -A m=([a]=1); f() { echo "in ${m[a]} $m"; }; m=x f; declare -p m
+| in x x
+| declare -A m=([a]="1" )
+
+$ f() { local -A c; c[$1]=1; [ $1 -gt 0 ] && f $(($1-1)); echo "${!c[@]}"; }; f 3; declare -p c
+| 0
+| 1
+| 2
+| 3
+| s.sh: line 1: declare: c: not found
+[1]
+
+$ f() { declare -A c=([a b]=1); for k in "${!c[@]}"; do echo "<$k>"; done; ( c[z]=2; echo ${#c[@]} ); echo ${#c[@]} $(c[q]=1; echo ${#c[@]}); }; f; echo "${#c[@]}"
+| <a b>
+| 2
+| 1 2
+| 0
+
+$ declare -A m=([one]=1 [two]=2); f() { m[three]=3; m[one]=11; }; f; echo ${m[one]} ${m[three]} ${#m[@]}; g() { local m=5; }; g; echo ${m[one]}; unset m; echo ${#m[@]}; m=(1 2); declare -p m
+| 11 3 3
+| 11
+| 0
+| declare -a m=([0]="1" [1]="2")
+
+# Declarations and attributes
+
+$ readonly z; echo ${z-unset}
+| unset
+
+$ declare d; echo ${d-unset}; declare -i n; echo ${n-unset}
+| unset
+| unset
+
+$ declare -g x=1; echo $x
+| 1
+
+$ f() { declare -g y=2; }; f; echo $y
+| 2
+
+$ declare -i n=2+3; echo $n
+| 5
+
+$ declare -l s=ABC; echo $s
+| abc
+
+$ declare -u s=abc; echo $s
+| ABC
+
+$ declare -t s; echo $?
+| 0
+
+$ declare -x s=1; env | grep '^s='
+| s=1
+
+$ unset -v x; unset -n x; echo $?
+| 0
+
+$ a=(1 2 3); unset 'a[1]'; echo ${a[@]} ${!a[@]}
+| 1 3 0 2
+
+$ x='äöü ß é'; echo ${x^^} ${x^}; y=${x^^}; echo ${y,,} ${y,} ${x^^[ö]}; declare -u z=$x; echo $z; echo ${x@U} ${x@u}
+| ÄÖÜ ß É Äöü ß é
+| äöü ß é äÖÜ ß É äÖü ß é
+| ÄÖÜ ß É
+| ÄÖÜ ß É Äöü ß é
+
+$ IFS=-; set -- a b; declare v=$*; echo "$v"; export w=$*; echo "$w"; f() { local l=$*; echo "$l"; }; f p q; readonly q=$*; echo "$q"
+| a-b
+| a-b
+| p-q
+| a-b
+
+$ IFS=; set -- a b; x=$*; echo "$x"; unset IFS; x=$*; echo "$x"
+| ab
+| a b
+
+$ declare -i i; for i in 1+1 2+2; do echo $i; done; declare -l l; for l in AB; do echo $l; done
+| 2
+| 4
+| ab
+
+$ f() { local x=(1 2); x+=(3); echo ${x[@]}; }; x=(9); f; echo ${x[@]}; g() { local -a y; y=(1 2); f; echo ${y[@]}; }; g; echo "[${y[@]}]"
+| 1 2 3
+| 9
+| 1 2 3
+| 1 2
+| []
+
+$ for f in a b; do :; done; echo $f; readonly q=1; for q in x y; do echo $q; done; echo "$? after"
+| b
+| s.sh: line 1: q: readonly variable
+| 1 after
+
+$ declare -i n; for n in 1+; do echo $n; done; echo after
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+[1]
+
+$ declare a[3]=x; echo ${!a[@]}; declare -a 'b[2]=y'; echo ${!b[@]}; export c[1]=z 2>/dev/null; echo ${c[1]}; local q 2>/dev/null; echo $?
+| 3
+| 2
+|
+| 1
+
+$ i=0; a[i++]+=x; a[i++]+=y; echo $i "${!a[@]}" "${a[@]}"; a[i++]=1; echo $i; declare -i n; n[1]=2+3; n[1]+=4; echo ${n[1]}
+| 2 0 1 x y
+| 3
+| 9
+
+$ f() { local a[1]=x; echo "${!a[@]} ${a[1]}"; a[2]=y; echo "${!a[@]}"; }; a=(g h i j); f; echo "${a[@]}"; declare -i d[1]=2+3; echo ${d[1]}; readonly e[1]=x; echo $?; export g[1]=x; echo $?
+| 1 x
+| 1 2
+| g h i j
+| 5
+| s.sh: line 1: readonly: `e[1]': not a valid identifier
+| 1
+| s.sh: line 1: export: `g[1]': not a valid identifier
+| 1
+
+$ x=abc; x[0]+=d; echo $x; x[1]=e; echo "${x[@]}"; x+=f; echo "${x[@]}"; declare -u w; w[1]=ab; echo ${w[1]}
+| abcd
+| abcd e
+| abcdf e
+| AB
+
+$ a=([3]=x [7]=y); echo "${a[-1]}" "${a[-5]}" "[${a[-2]}]"; a[-1]=z; echo ${a[7]}; unset 'a[-1]'; echo ${!a[@]}; echo $((a[-1]+=1)) ${!a[@]}
+| y x []
+| z
+| 3
+| 1 3
+
+$ readonly r=(1 2); r[0]=x; echo same\necho "next $? ${r[@]}"; r[5]=y true; echo "same $?"
+| s.sh: line 1: r: readonly variable
+[1]
+
+$ a=(x y z); unset 'a[1]'; echo ${!a[@]}; a[1]=q; echo ${!a[@]} ${a[@]}; a+=(r); echo ${!a[@]}; b=(); b[2]=x; b+=(y); echo ${!b[@]}; b=("${a[@]}" [9]=z); echo ${!b[@]}
+| 0 2
+| 0 1 2 x q z
+| 0 1 2 3
+| 2 3
+| 0 1 2 3 9
+
+$ declare -i a; a=(1+1 2+2); echo ${a[@]}; a+=(3+3); echo ${a[@]}; a+=([0]+=5); echo ${a[@]}; declare -u b; b=(x y); echo ${b[@]}; declare -i c=(1+1 2); echo ${c[@]}; f() { local -i d=(1+1 3); echo ${d[@]}; local -u e; e=(q r); echo ${e[@]}; }; f
+| 2 4
+| 2 4 6
+| 7 4 6
+| X Y
+| 2 2
+| 2 3
+| Q R
+
+$ f() { local x=(1 2); x[5]=3; echo ${!x[@]}; g; echo ${!x[@]}; }; g() { x[6]=4; local x=(9); x[1]=8; echo ${x[@]}; }; x=(a b c); f; echo ${x[@]}
+| 0 1 5
+| 9 8
+| 0 1 5 6
+| a b c
+
+$ declare 1a[1]=2; echo $?; declare a[]=1; echo $?; declare a[1=2; echo $?; declare 'a[1]x=2'; echo $?; local 2>/dev/null; echo $?
+| s.sh: line 1: declare: `1a[1]=2': not a valid identifier
+| 1
+| s.sh: line 1: a[]: bad array subscript
+| 1
+| s.sh: line 1: declare: `a[1=2': not a valid identifier
+| 1
+| s.sh: line 1: declare: `a[1]x=2': not a valid identifier
+| 1
+| 1
+
+$ e=; a[$e]=1; declare -p a; a[ ]=2; declare -p a
+| declare -a a=([0]="1")
+| declare -a a=([0]="2")
+
+$ x=abc; x[-1]=z; declare -p x; unset 'x[0]'; echo "[$x]" $?; y=1; unset 'y[1]'; echo $? $y; a=(1 2 3); unset 'a[-9]'; echo $?; unset 'a[1+]'
+> echo "next $?"
+| declare -a x=([0]="z")
+| [] 0
+| s.sh: line 1: unset: y: not an array variable
+| 1 1
+| s.sh: line 1: unset: [-9]: bad array subscript
+| 1
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| next 1
+
+$ i=1; a[$((i++))]=$i; declare -p a; i=5; a[i++]=$i; declare -p a; b[$(echo 3)]=$(echo v); declare -p b
+| declare -a a=([1]="1")
+| declare -a a=([1]="1" [5]="5")
+| declare -a b=([3]="v")
+
+$ readonly -a r=(1 2); r[0]=5; echo no
+| s.sh: line 1: r: readonly variable
+[1]
+
+$ readonly r=1; r[1]=5
+> echo "next $? $r"; r=(1 2)
+> echo "next $?"; f() { r[1]=5; echo in; }; f
+> echo "next $?"
+| s.sh: line 1: r: readonly variable
+| next 1 1
+| s.sh: line 2: r: readonly variable
+| next 1
+| s.sh: line 3: r: readonly variable
+| next 1
+
+$ f() { local a[1]=x 'a[2 + 1]=y'; local -a b[1]=z; local -i c[2]=1+1; declare d[1]=w; local e[3]; declare -p a b c d e; }; f; declare -p a b c d e
+| declare -a a=([1]="x" [3]="y")
+| declare -a b=([1]="z")
+| declare -ai c=([2]="2")
+| declare -a d=([1]="w")
+| declare -a e
+| s.sh: line 1: declare: a: not found
+| s.sh: line 1: declare: b: not found
+| s.sh: line 1: declare: c: not found
+| s.sh: line 1: declare: d: not found
+| s.sh: line 1: declare: e: not found
+[1]
+
+$ f() { local a=(1 2) x=3; g; echo "${a[@]} $x"; }; g() { a[1]=9; a[3]=8; x[1]=4; declare -p x; }; f; declare -p a x
+| declare -a x=([0]="3" [1]="4")
+| 1 9 8 3
+| s.sh: line 1: declare: a: not found
+| s.sh: line 1: declare: x: not found
+[1]
+
+$ local a[1]=2; echo $?; f() { local 1a[1]=2; echo $?; local a[]=1; echo $?; local 'a[1]b=1'; echo $?; }; f; readonly e[1]=2; echo $?; export g[1]=2; echo $?; readonly e[1]; echo $?; export 'g[1]'; echo $?
+| s.sh: line 1: local: can only be used in a function
+| 1
+| s.sh: line 1: local: `1a[1]=2': not a valid identifier
+| 1
+| s.sh: line 1: a[]: bad array subscript
+| 1
+| s.sh: line 1: local: `a[1]b=1': not a valid identifier
+| 1
+| s.sh: line 1: readonly: `e[1]': not a valid identifier
+| 1
+| s.sh: line 1: export: `g[1]': not a valid identifier
+| 1
+| s.sh: line 1: readonly: `e[1]': not a valid identifier
+| 1
+| s.sh: line 1: export: `g[1]': not a valid identifier
+| 1
+
+$ a=(1 2 3); unset 'a[1]'; f() { local a=x; echo $a; }; f; echo ${a[@]} ${!a[@]}; g() { local a=(7 8 9); unset 'a[0]'; h; echo ${a[@]}; }; h() { local a=q; }; g; echo ${a[@]}
+| x
+| 1 3 0 2
+| 8 9
+| 1 3
+
+$ declare -u q; echo "${q-none}" ${#q}; export E; echo "[${E-unset}]"; declare -p E; E=1; declare -p E; declare -x F; echo "[${F-unset}]"; declare -p F; F=2 ; env | grep '^F='; typeset -l L; L=ABC; echo $L; unset L; L=ABC; echo $L; declare -i k; unset k; k=1+1; echo $k
+| none 0
+| [unset]
+| declare -x E
+| declare -x E="1"
+| [unset]
+| declare -x F
+| F=2
+| abc
+| ABC
+| 1+1
+
+$ readonly 1a=2; echo $?; export 1b=2; echo $?; readonly a-b; echo $?; export c-d; echo $?; declare e-f; echo $?; declare 'g h=1'; echo $?; f() { local i-j; echo $?; local 1k=2; echo $?; }; f; local x; echo $?; declare 'v+=5' 'v+=6'; echo $v; declare -i w=1; declare 'w+=5'; echo $w
+| s.sh: line 1: readonly: `1a=2': not a valid identifier
+| 1
+| s.sh: line 1: export: `1b=2': not a valid identifier
+| 1
+| s.sh: line 1: readonly: `a-b': not a valid identifier
+| 1
+| s.sh: line 1: export: `c-d': not a valid identifier
+| 1
+| s.sh: line 1: declare: `e-f': not a valid identifier
+| 1
+| s.sh: line 1: declare: `g h=1': not a valid identifier
+| 1
+| s.sh: line 1: local: `i-j': not a valid identifier
+| 1
+| s.sh: line 1: local: `1k=2': not a valid identifier
+| 1
+| s.sh: line 1: local: can only be used in a function
+| 1
+| 56
+| 6
+
+$ x="a b"; f() { local x=(1 2); echo ${x[1]}; }; f; echo "$x" "${#x[@]}" "${x[0]}"
+| 2
+| a b 1 a b
+
+$ readonly r=1; declare r; echo $?; declare -i r; echo $?; declare r=2; echo $?; declare -x r; echo $?; declare -p r; f() { local r; echo $?; local r=3; echo $?; declare r=4; echo $?; }; f; echo $r
+| 0
+| 0
+| s.sh: line 1: declare: r: readonly variable
+| 1
+| 0
+| declare -irx r="1"
+| s.sh: line 1: local: r: readonly variable
+| 1
+| s.sh: line 1: local: r: readonly variable
+| 1
+| s.sh: line 1: declare: r: readonly variable
+| 1
+| 1
+
+$ x=1; f() { local x+=5; echo $x; local x+=6; echo $x; declare y+=7; echo $y; }; f; echo $x; declare x+=2; echo $x; export x+=3; echo $x; readonly x+=4; echo $x; a=(1 2); f() { local a+=(3); echo ${a[@]}; }; f; declare a+=(4); echo ${a[@]}
+| 5
+| 56
+| 7
+| 1
+| 12
+| 123
+| 1234
+| 3
+| 1 2 4
+
+$ declare -u u=abc; declare -l u; u=Xy; echo $u; declare -p u; declare -lu v=Ab; declare -p v; f() { local -u q=ab; local -l q; q=Cd; echo $q; local -i n=2+3; n+=4; echo $n; local -i; }; f; declare -i n=2+
+> echo "next $?"
+| xy
+| declare -l u="xy"
+| declare -- v="Ab"
+| cd
+| 9
+| declare -i n="9"
+| declare -l q="cd"
+| s.sh: line 1: declare: 2+: syntax error: operand expected (error token is "+")
+| next 1
+
+$ f() { local -a a; declare -p a; local a=x; declare -p a; local -r c=1; c=2; echo in; }; f; echo "after $?"
+| declare -a a
+| declare -a a=([0]="x")
+| s.sh: line 1: c: readonly variable
+[1]
+
+$ declare -r c=1 d; echo $?; d=2; echo no
+| 0
+| s.sh: line 1: d: readonly variable
+[1]
+
+$ f() { local SECONDS=50; echo $SECONDS; sleep 1; echo $SECONDS; }; f; declare SECONDS=100; echo $SECONDS; export SECONDS=7; echo $SECONDS; g() { declare -i SECONDS; echo "$SECONDS"; }; g
+| 50
+| 50
+| 100
+| 7
+|
+
+$ a=(1 2 3); a=(x ${a[0]} [5]=${a[1]}); declare -p a; declare -a a=([1]=x); declare a+=([3]=y z); declare -p a; a=( [a b] ); declare -p a; a=([1]=~ x=~ ~); echo ${a[1]} ${a[2]} ${a[3]}
+| declare -a a=([0]="x" [1]="1" [5]="2")
+| declare -a a=([1]="x" [3]="y" [4]="z")
+| declare -a a=([0]="[a b]")
+| DIR x=~ DIR
+
+$ readonly r=1; declare +r r; echo $?; declare +r q; echo $?; declare -i n=5; declare +i n; n=1+1; echo $n; declare -p 'a[1]'; echo $?; declare -p nope; echo $?
+| s.sh: line 1: declare: r: readonly variable
+| 1
+| 0
+| 1+1
+| s.sh: line 1: declare: a[1]: not found
+| 1
+| s.sh: line 1: declare: nope: not found
+| 1
+
+$ declare x=1 1y=2 z=3; echo $? $x $z; readonly p=1 2q=2 r=3; echo $? $p $r; export s=1 3t=2 u=3; echo $? $s $u; declare ''; echo $?; declare =x; echo $?; typeset 1a; echo $?; export ''; echo $?
+| s.sh: line 1: declare: `1y=2': not a valid identifier
+| 1 1 3
+| s.sh: line 1: readonly: `2q=2': not a valid identifier
+| 1 1 3
+| s.sh: line 1: export: `3t=2': not a valid identifier
+| 1 1 3
+| s.sh: line 1: declare: `': not a valid identifier
+| 1
+| s.sh: line 1: declare: `=x': not a valid identifier
+| 1
+| s.sh: line 1: typeset: `1a': not a valid identifier
+| 1
+| s.sh: line 1: export: `': not a valid identifier
+| 1
+
+$ f() { local a=(1 2) b=x c; local -a d=(3); a+=(9); a[7]=8; echo "${a[@]}" "${!a[@]}" ${#d[@]} "${c-none}"; g; }; g() { echo "in g: ${a[@]}"; a[0]=changed; }; f; echo "${a[@]-gone}"
+| 1 2 9 8 0 1 2 7 1 none
+| in g: 1 2 9 8
+| gone
+
+$ declare -r c=(1 2); c+=(3)
+> echo "after $?"; declare -r s=x; declare s+=y; echo $?; f() { local -r t=1; t=2; echo no; }; f
+> echo "after $?"
+| s.sh: line 1: c: readonly variable
+| after 1
+| s.sh: line 2: declare: s: readonly variable
+| 1
+| s.sh: line 2: t: readonly variable
+| after 1
+
+$ a=5; a[1]=6; declare -p a; b=x; b+=(y); declare -p b; c=(1); c=2; declare -p c; declare -a d; d=3; declare -p d; e=(); declare -p e; e=; declare -p e; unset e; declare -p e
+| declare -a a=([0]="5" [1]="6")
+| declare -a b=([0]="x" [1]="y")
+| declare -a c=([0]="2")
+| declare -a d=([0]="3")
+| declare -a e=()
+| declare -a e=([0]="")
+| s.sh: line 1: declare: e: not found
+[1]
+
+$ x=1; (( x += (x=5) )); echo $x; i=1; ((a[i++]=i)); declare -p a; i=1; ((b[i++]+=i)); declare -p b; i=1; a=(5 6 7); echo $((a[i++]++)) $i ${a[@]}; echo $((a[i]--)) ${a[@]}; i=0; echo $((++a[i++])) $i; echo $((a[i++] += 10)) $i ${a[@]}
+| 6
+| declare -a a=([1]="1")
+| declare -a b=([1]="2")
+| 6 2 5 7 7
+| 7 5 7 6
+| 6 1
+| 17 2 6 17 6
+
+$ unset a; a[5]=1; ((a[2]=9)); ((a[-1]++)); echo "${!a[@]}: ${a[@]}"; ((a[-4]--)); echo ${a[@]}; ((b[3]=1)); declare -p b; c=7; ((c[2]=8)); declare -p c; echo $((c)) $((c[0]))
+| 2 5: 9 2
+| 8 2
+| declare -a b=([3]="1")
+| declare -a c=([0]="7" [2]="8")
+| 7 7
+
+$ y=$(f() { x=5; }; f; echo "[$x]"); echo "$y"
+> y=$(f() { declare -g x=5 a=(1 2); }; f; echo "[$x ${a[1]}]"); echo "$y ${x-none} ${a-none}"
+> y=$(f() { local x=1; declare -g x=7; echo $x; }; f; echo "[$x]"); echo $y ${x-none}
+| [5]
+| [5 2] none none
+| 1 [7] none
+
+$ readonly r=1; export r=5; echo $?
+> readonly r=2; echo $?
+> readonly r; echo $?
+> export r; echo $?
+> export -n r; echo $?
+> declare -p r
+| s.sh: line 1: r: readonly variable
+| 1
+| s.sh: line 2: r: readonly variable
+| 1
+| 0
+| 0
+| 0
+| declare -r r="1"
+
+$ f() { readonly q=1; readonly q=2; echo $?; local q=3; echo $?; }; f; echo $q
+> g() { local z=1; readonly z; z=2; echo $?; declare -p z; }; g; echo ${z-none}
+| s.sh: line 1: q: readonly variable
+| 1
+| s.sh: line 1: local: q: readonly variable
+| 1
+| 1
+| s.sh: line 2: z: readonly variable
+[1]
+
+$ declare -rl a=X; declare -xl b=Y; declare -iux c=3; declare -p a b c
+> declare -airx d=(1); declare -p d
+| declare -rl a="x"
+| declare -xl b="y"
+| declare -ixu c="3"
+| declare -airx d=([0]="1")
+
+$ unset -v 1a; echo $?
+> unset -v a-b; echo $?
+> unset -f nope; echo $?
+> unset 'a[1'; echo $?
+> unset -v 'a[1'; echo $?
+> unset -v 'a]'; echo $?
+| s.sh: line 1: unset: `1a': not a valid identifier
+| 1
+| s.sh: line 2: unset: `a-b': not a valid identifier
+| 1
+| 0
+| 0
+| s.sh: line 5: unset: `a[1': not a valid identifier
+| 1
+| s.sh: line 6: unset: `a]': not a valid identifier
+| 1
+
+$ declare -i n; n=1+1 true; echo "[$n]"; n=2+2; echo $n
+> n=5; n=1+1 env | grep '^n='; declare -p n
+| []
+| 4
+| n=1+1
+| declare -i n="5"
+
+$ f() { local -i n=5; unset n; n=2+2; echo $n; declare -p n; }; f
+> f() { local x=1; unset x; echo ${x-unset}; x=3; }; x=0; f; echo $x
+| 2+2
+| declare -- n="2+2"
+| unset
+| 0
+
+$ declare -i x=1+; echo not here
+> echo $? ${x-unset}; declare -p x
+> declare a=5 -i b=2+2; echo $? $a ${b-unset}
+| s.sh: line 1: declare: 1+: syntax error: operand expected (error token is "+")
+| 1 unset
+| declare -i x
+| s.sh: line 3: declare: `-i': not a valid identifier
+| 1 5 2+2
+
+$ set -- a b; declare v=$* w=$@; echo "[$v][$w]"
+> IFS=-; declare v=$* w=$@; echo "[$v][$w]"
+| [a b][a b]
+| [a-b][a b]
+
+$ f() { local a b=2; declare -p a b; local; }; f
+> f() { local x=5; g; echo "f $x"; }; g() { declare -g x=9; echo "g $x"; }; f; echo "top $x"
+| declare -- a
+| declare -- b="2"
+| declare -- a
+| declare -- b="2"
+| g 5
+| f 5
+| top 9
+
+$ f() { local y=10; declare -gi x=y+1; declare -g b[y]=1; }; y=1; f; declare -p x b
+| declare -i x="11"
+| declare -a b=([10]="1")
+
+$ export d=(1 2); env | grep '^d='; echo "$?"; declare -p d
+> a=(3 4); export a; env | grep '^a='; echo $?; declare -p a
+> f() { local -x l=(5 6); env | grep '^l='; declare -p l; }; f
+| 1
+| declare -ax d=([0]="1" [1]="2")
+| 1
+| declare -ax a=([0]="3" [1]="4")
+| declare -ax l=([0]="5" [1]="6")
+
+$ declare -i n; y=$(unset n; declare -u n; declare zz); n=1+1; echo $n; declare -p n zz
+| 2
+| declare -i n="2"
+| s.sh: line 1: declare: zz: not found
+[1]
+
+$ f() { local -r x=1; declare +r x; echo $?; }; f
+> readonly z=1; f() { declare +r z; echo $?; }; f
+| s.sh: line 1: declare: x: readonly variable
+| 1
+| s.sh: line 2: declare: z: readonly variable
+| 1
+
+$ export F; export -n F; declare -p F; echo $?
+> declare +x G; declare -p G; echo $?
+> export H; declare -p H; H=; env | grep '^H='
+| declare -- F
+| 0
+| declare -- G
+| 0
+| declare -x H
+| H=
+
+$ f() { local x; x=5; g; echo $x; }; g() { x=6; local x; echo "${x-unset}"; x=7; }; f
+> f() { local a=(1 2); g; echo "${a[@]}"; }; g() { a[1]=z; local a; a[0]=q; echo "${a[@]}"; }; f
+| unset
+| 6
+| q
+| 1 z
+
+$ x=5; f() { local x; echo "${x-unset}"; local x=$x; echo "[$x]"; }; f
+> f() { local x=$1 y=$x; echo "[$y]"; }; x=old; f new
+| unset
+| []
+| [old]
+
+$ readonly a=(1 2); a[0]=3; echo $?
+> a+=(3); echo $?
+> unset 'a[0]'; echo $?
+> unset a; echo $?
+> declare a[5]=1; echo $?
+> declare -p a
+| s.sh: line 1: a: readonly variable
+| s.sh: line 2: a: readonly variable
+| s.sh: line 3: unset: a: cannot unset: readonly variable
+| 1
+| s.sh: line 4: unset: a: cannot unset: readonly variable
+| 1
+| s.sh: line 5: declare: a: readonly variable
+| 1
+| declare -ar a=([0]="1" [1]="2")
+
+$ export x+=5 y; echo "$x ${y-none}"; readonly x+=6; echo $x
+| 5 none
+| 56
+
+$ unset nope; echo $?
+> x=1; unset x[0]; echo ${x-gone}
+> a=(1 2 3); unset a[1]; echo ${a[@]}
+> unset a[0] a[2]; declare -p a; a[1]=5; declare -p a
+| 0
+| gone
+| 1 3
+| declare -a a=()
+| declare -a a=([1]="5")
+
+$ declare a=1 1b=2 c=3; echo $? $a $c
+> export 1b=2 d=4; echo $? $d
+> readonly 1b=2 e=5; echo $? $e
+> f() { local 1b=2 g=6; echo $? $g; }; f
+| s.sh: line 1: declare: `1b=2': not a valid identifier
+| 1 1 3
+| s.sh: line 2: export: `1b=2': not a valid identifier
+| 1 4
+| s.sh: line 3: readonly: `1b=2': not a valid identifier
+| 1 5
+| s.sh: line 4: local: `1b=2': not a valid identifier
+| 1 6
+
+$ declare "a b"; echo $?
+> declare "a b=c"; echo $?
+> declare =; echo $?
+> declare a+; echo $?
+> declare a[1]+; echo $?
+| s.sh: line 1: declare: `a b': not a valid identifier
+| 1
+| s.sh: line 2: declare: `a b=c': not a valid identifier
+| 1
+| s.sh: line 3: declare: `=': not a valid identifier
+| 1
+| s.sh: line 4: declare: `a+': not a valid identifier
+| 1
+| s.sh: line 5: declare: `a[1]+': not a valid identifier
+| 1
+
+$ n=0; a=(1 2 3 4); a[n]=q n=3 a[n]=r; declare -p a
+| declare -a a=([0]="q" [1]="2" [2]="3" [3]="r")
+
+$ a=(1 2 3); a=x true; declare -p a; a=5 env | grep '^a='; declare -p a
+| declare -a a=([0]="1" [1]="2" [2]="3")
+| a=5
+| declare -a a=([0]="1" [1]="2" [2]="3")
+
+$ export a=(1 2); env | grep '^a='; a=5; env | grep '^a='; declare -p a; unset a; a=7; env | grep '^a='; declare -p a
+| declare -ax a=([0]="5" [1]="2")
+| declare -- a="7"
+
+$ f() { local x=1 y; declare -i z=3; local; }; f; f() { local -a q=(1 2); local -p; }; f
+| declare -- x="1"
+| declare -- y
+| declare -i z="3"
+| declare -a q=([0]="1" [1]="2")
+
+$ f() { local a=(1 2 3); a[1]=x; unset 'a[0]'; echo "${a[@]}"; g; echo "${a[@]}"; }; g() { a[7]=g; local a=(9); a+=(8); echo "${a[@]}"; }; f; echo "${a[@]}-"
+| x 3
+| 9 8
+| x 3 g
+| -
+
+$ f() { local x; echo "${x-unset}"; x=5; echo $x; unset x; echo "${x-unset}"; x=6; echo $x; }; x=g; f; echo $x
+| unset
+| 5
+| unset
+| 6
+| g
+
+$ f() { local x=$1; [ $x -gt 0 ] && { f $((x-1)); }; echo $x; }; f 2
+| 0
+| 1
+| 2
+
+$ f() { export v=1; local v=2; export v; env | grep '^v='; }; f; env | grep '^v='; echo $v
+| v=2
+| v=1
+| 1
+
+$ f() { local -x v=2; env | grep '^v='; }; v=7; f; env | grep '^v='; echo $v
+| v=2
+| 7
+
+$ readonly R=1; f() { local R=2; }; f; echo $?; R=3; echo no
+| s.sh: line 1: local: R: readonly variable
+| 1
+| s.sh: line 1: R: readonly variable
+[1]
+
+$ readonly R=1; R=3 echo hi; echo $?
+> export R=4; echo $?
+> unset R; echo $?
+| s.sh: line 1: R: readonly variable
+| hi
+| 0
+| s.sh: line 2: R: readonly variable
+| 1
+| s.sh: line 3: unset: R: cannot unset: readonly variable
+| 1
+
+$ declare -r a=(1 2); a[0]=9; echo no
+> a+=(3); echo no
+> unset a; echo $?; unset 'a[0]'; echo $?; echo ${a[@]}
+| s.sh: line 1: a: readonly variable
+| s.sh: line 2: a: readonly variable
+| s.sh: line 3: unset: a: cannot unset: readonly variable
+| 1
+| s.sh: line 3: unset: a: cannot unset: readonly variable
+| 1
+| 1 2
+
+$ typeset -i n=5; n+=3; echo $n; n=n*2; echo $n; typeset -i m; m=abc; echo $m; m="3 + 4"; echo $m
+| 8
+| 16
+| 0
+| 7
+
+$ declare -u U=abc; echo $U; U+=def; echo $U; declare -l L=ABC; echo $L; declare +u U; U=abc; echo $U
+| ABC
+| ABCDEF
+| abc
+| abc
+
+$ declare -ir C=5; declare -p C; declare -x E=1; declare -p E; declare +x E; declare -p E; declare -rx D=2; declare -p D
+| declare -ir C="5"
+| declare -x E="1"
+| declare -- E="1"
+| declare -rx D="2"
+
+$ a=(1 2 3); f() { a+=(4); a[0]=z; }; f; echo ${a[@]}; f() { local a; a+=(4); echo "${a[@]}"; }; f; echo ${a[@]}
+| z 2 3 4
+| 4
+| z 2 3 4
+
+$ f() { declare -g gb=x; set | grep ^gb=; }; f; set | grep ^gb=
+| gb=x
+| gb=x
+
+$ f() { local gb; declare -g gb=x; set | grep ^gb; }; f; set | grep ^gb=
+| gb=x
+
+$ readonly q=1; for q in a b; do echo $q; done; echo "$? $q"
+| s.sh: line 1: q: readonly variable
+| 1 1
+
+$ readonly q=1; for q in a b; do echo $q; done || echo failed; for ((q=2;q<4;q++)); do echo $q; done; echo $?
+| s.sh: line 1: q: readonly variable
+| failed
+| s.sh: line 1: q: readonly variable
+| 1
+
+$ for q in 1 2; do echo $q; readonly q; done; echo "$? $q"
+| 1
+| s.sh: line 1: q: readonly variable
+| 1 1
+
+$ declare -i n; for n in 1+1 2+ 3; do echo $n; done; echo no
+> echo "next $? $n"
+| 2
+| s.sh: line 1: 2+: syntax error: operand expected (error token is "+")
+| next 1 2
+
+$ declare -i n; for n in 1+; do echo $n; done; echo after
+> echo "next $?"
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| next 1
+
+# $* and IFS
+
+$ set -- a b; IFS=:; x=$*; echo "$x"; x="$*"; echo "$x"; x=$@; echo "$x"
+| a:b
+| a:b
+| a b
+
+$ IFS=,; x=a,b,c; set -- $x; echo $#
+| 3
+
+$ x='a b'; set -- $x; IFS=-; echo "$*" $*; y=$*; echo $y; z="${*}"; echo $z; w=${*}; echo "$w"; v=$@; echo "$v"
+| a-b a b
+| a b
+| a b
+| a-b
+| a b
+
+$ a=(1 2 3); IFS=-; y=${a[*]}; echo "$y"; y="${a[*]}"; echo "$y"; y=${a[@]}; echo "$y"
+| 1-2-3
+| 1-2-3
+| 1 2 3
+
+$ IFS=-; set -- a b; cat <<< $*; cat <<< "$*"
+| a-b
+| a-b
+
+$ IFS=-; set -- a b; echo ${x:-$*}; y=${x:-$*}; echo "$y"
+| a b
+| a-b
+
+$ IFS=-; set -- a b; case a-b in $*) echo y;; esac; case 'a b' in $@) echo y2;; esac; case 'a b' in $*) echo y3;; esac
+| y
+| y2
+
+$ IFS=-; set -- a b; x=a-b-c; echo ${x#$*}; y=${x#$*}; echo "$y"; echo "${x#$*}" "${x/$*/-}"
+|  c
+| -c
+| -c --c
+
+$ IFS=-; set -- a b; x=xbx; echo "${x/b/$*}"; y=${x/b/$*}; echo "$y"; echo ${x/b/$*}; echo "${x/b/$@}"; y=${x/b/$@}; echo "$y"
+| xa-bx
+| xa-bx
+| xa bx
+| xa bx
+| xa bx
+
+$ IFS=-; a=(p q); x=xbx; echo "${x/b/${a[*]}}"; y=${x/b/${a[@]}}; echo "$y"
+| xp-qx
+| xp qx
+
+$ IFS=-; a=(p q); x=p-q; echo "${x#${a[*]}}" "${x#${a[@]}}"; x='p q'; echo "${x#${a[*]}}" "${x#${a[@]}}"
+|  p-q
+| p q 
+
+$ IFS=-; set -- a b; cat <<EOT
+> $* $@ "$*" ${*} ${@}
+> EOT
+| a b a b "a b" a b a b
+
+$ IFS=-; set -- a b; x=1; echo ${x:+$*}; y=${x:+$*}; echo "$y"; y=${x:+$@}; echo "$y"; : ${z:=$*}; echo "$z"; : ${w=$@}; echo "$w"
+| a b
+| a-b
+| a b
+| a-b
+| a b
+
+$ IFS=-; set -- a b; for i in $*; do echo "$i"; done; for i in ${nope:-$*}; do echo "$i"; done; echo $(( $# * 2 ))
+| a
+| b
+| a
+| b
+| 4
+
+$ IFS=-; set -- 1 2; a[$*]=3; echo "${!a[@]}"; echo $(($*))
+| s.sh: line 1: a[$*]: bad array subscript
+[1]
+
+$ IFS=-; a=(1 2 3); echo ${a[*]:1} "${a[*]:1}"; y=${a[*]:1}; echo "$y"; y=${a[@]:1}; echo "$y"; y=${*:-none}; echo "$y"; y=${!a*}; echo "$y"
+| 2 3 2-3
+| 2-3
+| 2 3
+| none
+| a
+
+$ IFS=-; a=(x y); y=${a[*]^^}; echo "$y"; y=${a[*]/x/z}; echo "$y"; y=${!a[*]}; echo "$y"; y=${!a[@]}; echo "$y"
+| X-Y
+| z-y
+| 0-1
+| 0 1
+
+$ IFS=-; set -- a b; cat <<EOT
+> ${x:-$*} ${*/a/z} ${*^^}
+> EOT
+| a b z-b A-B
+
+$ IFS=-; a=(x y); cat <<EOT
+> ${a[*]} ${a[@]} "${a[*]}" ${!a[*]} ${a[*]:1} $(IFS=+; echo "${a[*]}") $((${#a[*]}))
+> EOT
+| x-y x y "x-y" 0 1 y x+y 2
+
+# Arithmetic
+
+$ echo $((16#ff)) $((2**10)) $((1?2:3)) $((x=5,x+1))
+| 255 1024 2 6
+
+$ for ((i=0;i<2;i++)); do echo $i; done
+| 0
+| 1
+
+$ ((a[1]=3)); echo ${a[1]}; ((a[1]++)); echo ${a[1]}
+| 3
+| 4
+
+$ i=1; a[i + 1]+=x; a[i + 1]+=y; echo ${a[2]}; a[$((i + 3))]=q; echo ${!a[@]}; a["1 + 2"]=w; echo ${!a[@]}
+| xy
+| 2 4
+| 2 3 4
+
+$ n=5; n=1 a=([n]=x); echo ${!a[@]}; n=2 b[n]=y; echo ${!b[@]}; a[n]=1 n=3 a[n]=2; echo ${!a[@]}; i=1; a[$((i++))]=$i; echo "$i ${a[1]}"; a[i++]=$i; echo "$i ${a[2]}"
+| 1
+| 2
+| 1 2 3
+| 2 1
+| 3 2
+
+$ a=(1 2 3); for i in "${!a[@]}"; do a[$i]=$((a[i]*2)); done; echo ${a[@]}; n=${#a[@]}; for ((i=0;i<n;i++)); do a[i]=$((a[i]+1)); a[n+i]=${a[i]}; done; echo ${a[@]}
+| 2 4 6
+| 3 5 7 3 5 7
+
+$ i=0; a=(5 6 7); ((a[i++]++)); echo $i ${a[@]}; ((a[i++]+=10)); echo $i ${a[@]}; ((a[i++]=3)); echo $i ${a[@]}; echo $((--a[--i])) $i ${a[@]}
+| 1 6 6 7
+| 2 6 16 7
+| 3 6 16 3
+| 2 2 6 16 2
+
+$ a=(1 2 3); echo $((a[-9])); echo "s $?"; ((a[-9]=1)); echo "s $?"; echo $((a[-1])) $((a[-3])); echo $((a[-9]+5))
+> echo next
+| s.sh: line 1: a: bad array subscript
+| 0
+| s 0
+| s.sh: line 1: a[-9]: bad array subscript
+| s 0
+| 3 1
+| s.sh: line 1: a: bad array subscript
+| 5
+| next
+
+$ a=(1 2); echo $((a[@])); echo $((a[*]))
+> echo $((a[0]a[1]))
+> echo next
+| s.sh: line 1: a[@]: bad array subscript
+| 0
+| s.sh: line 1: a[*]: bad array subscript
+| 0
+| s.sh: line 2: a[0]a[1]: syntax error in expression (error token is "a[1]")
+| next
+
+$ a=(1 2 3); ((a[1+]=5)); echo $?
+> echo $((a[1))
+> echo $((a[0]+))
+> echo $((m[x y]+))
+> echo next
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| s.sh: line 2: a[1: bad array subscript (error token is "a[1")
+| s.sh: line 3: a[0]+: syntax error: operand expected (error token is "+")
+| s.sh: line 4: x y: syntax error in expression (error token is "y")
+| next
+
+$ a=(1 2); ((a[1/0])); echo "went on $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+$ a=(1 2); ((a[1/0]))
+> echo "next $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| next 1
+
+$ a=(1 2); echo $((a[1/0])); echo "went on $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+$ a=(1 2); echo $((a[1/0]))
+> echo "next $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| next 1
+
+$ a=(1 2); ((a[1/0]=5)); echo "went on $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+[1]
+
+$ a=(1 2); ((a[1/0]=5))
+> echo "next $?"
+| s.sh: line 1: 1/0: division by 0 (error token is "0")
+| next 1
+
+$ a=(1 2); ((a[1+]=5))
+> echo "next $?"
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| next 1
+
+$ a=(1 2); ((a[1+])); echo "went on $?"
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+[1]
+
+# Indexed arrays
+
+$ a=(1 2); [ -v 'a[0]' ] && echo y0; [ -v 'a[5]' ] || echo n5; [ -v a ] && echo ya
+| y0
+| n5
+| ya
+
+$ x=(a b); x+=(c); echo ${#x[@]}; x[5]=z; echo ${!x[@]}
+| 3
+| 0 1 2 5
+
+$ a=(aX bX); echo ${a[@]/X/<&>}; set -- cX dX; echo "${@/X/<&>}"; x=path/to; echo ${x//\//&&}; x=ab; echo ${x/#/&-} ${x/%/-&} ${x/#a/<&>} ${x/%b/<&>}
+| a<X> b<X>
+| c<X> d<X>
+| path//to
+| -ab ab- <a>b a<b>
+
+$ i=1; a[i + 1]=x; echo ${!a[@]} ${a[2]}
+| 2 x
+
+$ i=1; a[$i + 1]=x; echo ${!a[@]}; a[ 5 ]=y; echo ${!a[@]}; a[i+=1]=z; echo $i ${!a[@]}
+| 2
+| 2 5
+| 2 2 5
+
+$ a=([1 + 2]=x [0]=y); echo ${!a[@]}; i=2; a=([i * 2]=p q); echo ${!a[@]}
+| 0 3
+| 4 5
+
+$ a[1]=x b[2]=y env | grep '^a\|^b' ; echo $?; echo a[1 2]=3; a[1]=x echo hi; echo ${a[1]}
+| s.sh: line 1: `a[1]': not a valid identifier
+| s.sh: line 1: `b[2]': not a valid identifier
+| 1
+| a[1 2]=3
+| s.sh: line 1: `a[1]': not a valid identifier
+| hi
+|
+
+$ a=( [a b] ); echo ${#a[@]}; a=([0]=x [2]=z y); echo ${!a[@]}; a=(x[1]=y); echo ${a[0]}
+| 1
+| 0 2 3
+| x[1]=y
+
+$ function f { a[1 + 1]=z; }; f; echo ${!a[@]}; if true; then a[2 + 1]=z; fi; echo ${!a[@]}; for a[1] in x; do :; done; echo $?
+| 2
+| 2 3
+| s.sh: line 1: `a[1]': not a valid identifier
+| 1
+
+$ x=1; a[x == 1 ? 5 : 6]=t; echo ${!a[@]}; a[x << 2]=u; echo ${!a[@]}; a[(x + 1) * 3]=v; echo ${!a[@]}
+| 5
+| 4 5
+| 4 5 6
+
+$ a[1]=$(echo 'x y') b=2; echo "${a[1]}" $b; a[$(echo 3)]=k; echo ${!a[@]}; a[`echo 4`]=l; echo ${!a[@]}
+| x y 2
+| 1 3
+| 1 3 4
+
+$ a [1]=x; echo $?; a[1] =x; echo $?
+| s.sh: line 1: a: command not found
+| 127
+| s.sh: line 1: a[1]: command not found
+| 127
+
+$ a=(1 2 3); k=1; a[$k]=x; a[k+1]=y; echo ${a[@]}; a[${#a[@]}]=z; echo ${a[@]}; a[${#a[@]}-1]=w; echo ${a[@]}; b=(0 2); a[${b[1]}]=v; echo ${a[@]}; a[b[1]]=u; echo ${a[@]}
+| 1 x y
+| 1 x y z
+| 1 x y w
+| 1 x v w
+| 1 x u w
+
+$ a[1]=(x y); echo "$? ${#a[@]}"; echo on
+| s.sh: line 1: a[1]: cannot assign list to array member
+[1]
+
+$ a[]=1; echo "$?"; echo on
+| s.sh: line 1: a[]: bad array subscript
+[1]
+
+$ a=(1 2 3); a[-1]=z; echo ${a[@]}; a[-9]=q; echo $? ${a[@]}; a[-1]+=w; echo ${a[@]}; b[-1]=1; echo $?
+| 1 2 z
+| s.sh: line 1: a[-9]: bad array subscript
+[1]
+
+$ a[1+]=x; echo "$?"; echo on
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+[1]
+
+$ a=([3]=x y [1]=z w); echo "${!a[@]}: ${a[@]}"; a=([1 + 1]=p [ 5 ]=q r); echo "${!a[@]}: ${a[@]}"; a+=([2]+=s t); echo "${!a[@]}: ${a[@]}"; n=3; a=([n]=1 [n+=2]=2 [$n]=3); echo "${!a[@]}: ${a[@]}"
+| 1 2 3 4: z w x y
+| 2 5 6: p q r
+| 2 3 5 6: ps t q r
+| 3 5: 3 2
+
+$ if a[1 + 1]=x; then echo ${!a[@]}; fi; { a[1 + 2]=x; }; ( a[1 + 3]=x; echo ${!a[@]} ); ! a[1 + 4]=x; echo $?; x=1 a[1 + 5]=y z=2; echo ${!a[@]} $x $z; case x in x) a[1 + 6]=w;; esac; echo ${!a[@]}; true && a[1 + 7]=v; echo ${!a[@]}; time a[1 + 8]=v 2>/dev/null; echo ${!a[@]}
+| 2
+| 2 3 4
+| 1
+| 2 3 5 6 1 2
+| 2 3 5 6 7
+| 2 3 5 6 7 8
+|
+| real	0m0.000s
+| user	0m0.000s
+| sys	0m0.000s
+| 2 3 5 6 7 8 9
+
+$ a=(5 6 7); i=1; a[i]=; echo "${a[1]}|"; a[i]="p q"; echo "${a[1]}"; a[i]=~; [ "${a[1]}" = "$HOME" ] && echo home; a[i]=x:~/b; [ "${a[1]}" = "x:$HOME/b" ] && echo home2; a[i]=$(echo 'k  l'); echo "${a[1]}"; a[i]=*; echo "${a[1]}"; a[i]={x,y}; echo "${a[1]}"
+| |
+| p q
+| home
+| home2
+| k  l
+| *
+| {x,y}
+
+$ x="(a b)"; echo "${x[0]}" "${x[@]}" "${#x[@]}"; x[1]=c; echo "${x[0]}|${x[1]}"
+| (a b) (a b) 1
+| (a b)|c
+
+$ a[]=1; echo same line\necho "next $?"
+| s.sh: line 1: a[]: bad array subscript
+[1]
+
+$ a=(1 2); a[-9]=q; echo same\necho "next $? ${a[@]}"; a[1]=(x y); echo same\necho "next $? ${a[@]}"; a[1+]=x; echo same\necho "next $? ${a[@]}"; a=([-9]=q r); echo same\necho "next $? ${a[@]}"; a=([1+]=x); echo same\necho "next $? ${a[@]}"
+| s.sh: line 1: a[-9]: bad array subscript
+[1]
+
+$ f() { a[-9]=1; echo in; }; f; echo same\necho "next $?"; (a[-9]=1; echo sub); echo "same $?"; x=$(a[-9]=1; echo sub); echo "[$x] $?"
+| s.sh: line 1: a[-9]: bad array subscript
+[1]
+
+$ s="a b c"; a=($s "$s" [7]=$s '*' ~ x=~); echo ${#a[@]} "${!a[@]}"; echo "${a[7]}"; [ "${a[9]}" = "$HOME" ] && echo tilde; echo "${a[10]}"
+| 8 0 1 2 3 7 8 9 10
+| a b c
+| tilde
+| x=~
+
+$ a=(1 2); echo ${a[ @ ]}
+| s.sh: line 1: @ : syntax error: operand expected (error token is "@ ")
+[1]
+
+$ a=(1 2); echo ${a[ 1 ]} ${a[ -1 ]} ${a[01]} ${a[0x1]}; a[010]=x; echo ${!a[@]}; x=abc; echo "[${x[-1]}]" $?; echo "[${a[-20]}]" $?; b=(); echo "[${b[-1]}]" $?
+| 2 2 2 2
+| 0 1 8
+| s.sh: line 1: x: bad array subscript
+| [] 0
+| s.sh: line 1: a: bad array subscript
+| [] 0
+| s.sh: line 1: b: bad array subscript
+| [] 0
+
+$ a[1]=x echo hi; echo "[${a[1]}]"; a[2]=y true; echo $?; f() { echo "in [${a[3]}]"; }; a[3]=z f; echo "[${a[3]}]"; a[1]=x x=1 a[2]=y sh -c 'echo $x'
+| s.sh: line 1: `a[1]': not a valid identifier
+| hi
+| []
+| s.sh: line 1: `a[2]': not a valid identifier
+| 0
+| s.sh: line 1: `a[3]': not a valid identifier
+| in []
+| []
+| s.sh: line 1: `a[1]': not a valid identifier
+| s.sh: line 1: `a[2]': not a valid identifier
+| 1
+
+$ a[@]=3; echo no
+| s.sh: line 1: a[@]: bad array subscript
+[1]
+
+$ a[*]=3; echo no
+| s.sh: line 1: a[*]: bad array subscript
+[1]
+
+$ a[]=1
+> echo "next $?"
+| s.sh: line 1: a[]: bad array subscript
+| next 1
+
+$ a[-9]=q
+> echo "next $?"; i=-9; a[i]=1
+> echo "next $?"; a[$i]=1
+> echo "next $?"
+| s.sh: line 1: a[-9]: bad array subscript
+| next 1
+| s.sh: line 2: a[i]: bad array subscript
+| next 1
+| s.sh: line 3: a[$i]: bad array subscript
+| next 1
+
+$ a[1]=(x y)
+> echo "next $?"
+| s.sh: line 1: a[1]: cannot assign list to array member
+| next 1
+
+$ a[1+]=x
+> echo "next $?"
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| next 1
+
+$ a=([-9]=q r)
+> echo "next $? ${a[@]}"
+| s.sh: line 1: [-9]=q: bad array subscript
+| next 0 r
+
+$ a=([1+]=x)
+> echo "next $? ${a[@]}"
+| s.sh: line 1: 1+: syntax error: operand expected (error token is "+")
+| next 1 
+
+$ f() { a[-9]=q; echo in; }; f; echo same
+> echo "next $?"; (a[-9]=q; echo in; ); echo "after $?"
+> echo "next $?"; x=$(a[-9]=q; echo in); echo "[$x] $?"
+| s.sh: line 1: a[-9]: bad array subscript
+| next 1
+| s.sh: line 2: a[-9]: bad array subscript
+| after 1
+| next 0
+| s.sh: line 3: a[-9]: bad array subscript
+| [] 1
+
+$ a=([5]=x [2]=y); echo ${!a[@]}; a+=(z); echo ${!a[@]}; a=("${a[@]}"); echo ${!a[@]}; for i in "${!a[@]}"; do echo $i=${a[$i]}; done
+| 2 5
+| 2 5 6
+| 0 1 2
+| 0=y
+| 1=x
+| 2=z
+
+# The rest of ${...}, words and patterns
+
+# not in the apps
+$ echo 'echo from env' > be.sh; BASH_ENV=./be.sh bash -c 'echo x'; rm be.sh
+| from env
+| x
+
+$ s=foo; echo ${s/o/[&]}; echo "${s/o/[&]}"
+| f[o]o
+| f[o]o
+
+$ LC_ALL=C.UTF-8; s=é; echo ${s^^} ${#s}
+| É 1
+
+$ exsh_nope; echo $?
+| s.sh: line 1: exsh_nope: command not found
+| 127
+
+$ echo {1..3}{a,b} {a..e..2} {01..03}
+| 1a 1b 2a 2b 3a 3b a c e 01 02 03
+
+$ echo -E 'a\tb'
+| a\tb
+
+$ echo a |\& cat
+| s.sh: line 1: &: command not found
+[127]
+
+$ cat <<-E\n\ta\n\tE\n
+| s.sh: line 1: warning: here-document at line 1 delimited by end-of-file (wanted `EntantEn')
+
+$ echo "${@:1}" "${#}" "$#" "$-" | cut -c1-20
+| 0 0 hB
+
+$ echo $"hello"
+| hello
+
+$ echo "a\
+| s.sh: line 1: unexpected EOF while looking for matching `"'
+[2]
+
+$ b"
+| s.sh: line 1: unexpected EOF while looking for matching `"'
+[2]
+
+$ echo a |& cat
+| a
+
+$ case a in a) echo 1;& b) echo 2;;& *) echo 3;; esac
+| 1
+| 2
+| 3
+
+$ for a[1] in x; do echo ${a[1]}; done
+| s.sh: line 1: `a[1]': not a valid identifier
+[1]
+
+$ x=abcb; echo ${x//b/[&]} "${x//b/[&]}" ${x//b/\&} "${x//b/\&}" ${x/b/'&'} ${x/b/"&"}; r='<&>'; echo "${x/b/$r}" "${x/b/"$r"}"; r='\&'; echo ${x/b/$r}; x='a&b'; echo ${x//&/&amp;} ${x//&/\&amp;}
+| a[b]c[b] a[b]c[b] a&c& a&c& a&cb a&cb
+| a<b>cb a<&>cb
+| a&cb
+| a&amp;b a&amp;b
+
+$ x=$'a\tb'; echo ${x@Q}; x="it's"; echo ${x@Q}; x=; echo ${x@Q}; x=$'\e[1m'; echo ${x@Q}; x='a b'; echo ${x@Q}
+| $'a\tb'
+| 'it'\''s'
+| ''
+| $'\E[1m'
+| 'a b'
+
+$ set -- 'a  b' c; x=$*; echo "$x"; x=$@; echo "$x"; case $* in 'a  b c') echo ok;; esac
+| a  b c
+| a  b c
+| ok
+
+$ x=aXbX; echo ${x//X/&&} ${x//X/\\&} ${x//X/"$x"&} ${x//X/'&'&}; r='&&'; echo ${x//X/$r} ${x//X/"$r"}; echo ${x//X/$(echo '<&>')}
+| aXXbXX a\Xb\X aaXbXXbaXbXX a&Xb&X
+| aXXbXX a&&b&&
+| a<X>b<X>
+
+$ x=aXb; r='\\&'; echo ${x/X/$r}; r='a\b&'; echo ${x/X/$r}; r='a\b'; echo ${x/X/$r}; r='\\'; echo ${x/X/$r}; r='\\\&'; echo ${x/X/$r}
+| a\Xb
+| aa\bXb
+| aa\bb
+| a\b
+| a\&b
+
+$ x=aXb; echo "${x/X/\&}" "${x/X/\\&}" "${x/X/"&"}" "${x/X/'&'}"; y=${x/X/<&>}; echo "$y"; cat <<EOT
+> ${x/X/<&>} ${x/X/\&}
+> EOT
+| a&b a\Xb a&b a&b
+| a<X>b
+| a<X>b a&b
+
+$ x='a.b.c'; echo ${x//./\&} ${x//[.]/(&)} ${x//?/&&}; x=äb; echo ${x/ä/<&>} ${x/?/<&>}
+| a&b&c a(.)b(.)c aa..bb..cc
+| <ä>b <ä>b
+
+$ x=abc; echo ${x/b/~} "${x/b/~}" ${x/b/~\&}; HOME=/h; echo ${x/b/~} ${x/b/'~'}
+| aDIRc aDIRc a~&c
+| a/hc a~c
+
+$ echo [a b]; ls -d [a b] 2>/dev/null; x=[a b]; echo $?
+| [a b]
+| s.sh: line 1: b]: command not found
+| 127
+
+$ x="(a b)"; echo "${x[0]}" "${#x[@]}"; x='("a")'; echo "${x[0]}" "${x[@]}"; y=$x; echo "$y" "${y[0]}"
+| (a b) 1
+| ("a") ("a")
+| ("a") ("a")
+
+$ for SECONDS in 100; do [ $SECONDS -ge 100 ] && echo big; done; for a[1] in x; do echo; done; echo $?
+| big
+| s.sh: line 1: `a[1]': not a valid identifier
+| 1
+
+$ for 1x in a; do echo $1x; done; echo $?
+| s.sh: line 1: `1x': not a valid identifier
+| 1

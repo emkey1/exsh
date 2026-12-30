@@ -128,5 +128,5 @@ conditionals, pipelines, redirection, functions, and threading demos:
 
 Shell documentation is in [`docs/`](docs/):
 
-- [`exsh_overview.md`](docs/exsh_overview.md): the shell overview and feature guide
-- [`exsh_bash_builtin_coverage.txt`](docs/exsh_bash_builtin_coverage.txt): bash builtin coverage matrix
+- [`exsh_overview.md`](docs/exsh_overview.md): the manual, with
+  [what bash has and exsh doesn't](docs/exsh_overview.md#what-bash-has-and-exsh-doesnt)

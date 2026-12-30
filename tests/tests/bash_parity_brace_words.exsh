@@ -1,0 +1,54 @@
+# A lone { or } is a word like any other, except where a command may begin. Exsh ended a group at any }
+# in it, so `f() { echo }; }` and `[ "$c" = } ]` in a function were syntax errors, and so was the
+# pattern `{)` of a case.
+T=${TMPDIR:-/tmp}/exsh-brace_words.$$.$RANDOM; mkdir "$T" && cd "$T" && [ -z "$(ls)" ] || exit 1; trap 'rm -rf "$T"' EXIT
+
+echo "-- arguments"
+{ echo a }; echo b; }
+{ echo } ; }
+{ echo {; echo }; }
+f() { echo "{"; echo }; echo "}"; }; f
+f()
+{
+  echo {
+  echo }
+}
+f
+f() { printf '<%s>' { } {} {a}; echo; }; f
+( { echo }; } )
+if true; then { echo a }; }; fi
+{ ! echo }; }; echo $?
+{ echo a | sed s/a/}/; echo } | cat; }
+{ echo $(echo }); echo `echo }`; echo ${x:-a }}; }
+{ eval 'echo }'; eval '{ echo }; }'; }
+{ while :; do echo }; break; done; }
+
+echo "-- tests, loops, assignments"
+f() { if [ "$1" = } ]; then echo close; else echo other; fi; [[ $1 == { ]] && echo open; }; f }; f {; f a
+{ for x in { a }; do echo $x; done; }
+f() { for x in }; { echo $x; }; }; f
+f() { local a=} b={; echo $a$b; local c=(} {); echo ${c[@]}; return; }; f
+
+echo "-- case"
+case } in }) echo close;; esac
+case { in {) echo open;; }) echo close;; esac
+case { in (}) echo close;; ({) echo open;; esac
+case } in {|}) echo either;; esac
+case } in x) ;; { ) echo open;; } ) echo close;; esac
+{ case } in x) echo };; *) echo } ;; esac; }
+
+echo "-- files"
+{ echo text > }; cat }; }; ls; rm }
+{ cat <<}
+in a here-document
+}
+}
+
+echo "-- groups end as before"
+{ echo a; }; { echo b
+}
+{ (echo c) }; { { echo d; } }; { if true; then echo e; fi }; { [[ a = a ]] }; { ((1)) }; echo $?
+{ echo f; } | cat; if { true; } then echo g; fi
+for bad in '}' '{ }' '{ echo a; } }' '{ echo a }' 'f() { echo a }' '{ echo a; }}' "'{' echo a; }" '{echo a; }' '\{ echo; }'; do
+  (eval "$bad") >/dev/null 2>&1; echo "$? $bad"
+done

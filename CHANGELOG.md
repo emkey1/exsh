@@ -124,6 +124,50 @@ only. One entry per release that changes exsh.
 - On a Mac functions can call each other four times as deep, some 1,400 levels instead of 380.
 - A long script starts sooner: one with 20,000 different commands took 2.4 seconds to compile, now
   0.2.
+- `a[i + 1]=x`, `a[${#a[@]}]=x`, `a[b[1]]=x` and `m[two words]=x` are assignments. They were taken for
+  commands. A key of an associative array is kept as it is, quotes, backslashes and blanks included, and
+  is never run: `k='$(cmd)'; (( m[$k]++ ))` started `cmd`. A subscript is worked out once, where
+  `a[i++]+=x` did it twice, and `${a[-1]}`, `a[-1]=x` and `unset 'a[-1]'` count from the highest index.
+- `declare -A` and `local -A` work in a function, `m=()` leaves an associative array one, and
+  `declare -A m=(key value ...)` takes pairs. `read -a` and `mapfile` fill the function's own array;
+  they wrote over the one outside. `mapfile` has all of bash's options.
+- `declare`, `local`, `readonly` and `export` take `a[3]=x`, refuse a wrong name and go on with the next.
+  Without a value they leave a variable unset, `declare -g` reaches the global one behind a local, and
+  `local -` keeps what `set` changes to the function. The attributes `-i`, `-l` and `-u` count for the
+  elements of arrays, `read`, `printf -v`, `mapfile` and loops, and end with `unset`.
+- `x=$*` and other words that aren't split are joined with the first character of `IFS`. An unquoted
+  `&` in `${x/a/<&>}` stands for what was found, as in bash 5.2; `shopt -u patsub_replacement` turns
+  that off. `${x^^}`, `${x,,}` and `declare -u` change letters beyond ASCII, `$'\u00e9'` is a letter,
+  and `nocasematch` counts for `${x/a/b}` and `=~`.
+- `.*` finds no `.` and `..` any more, so `rm -r .*` leaves the directory above alone
+  (`shopt -u globskipdots` brings them back).
+- `[[ ]]` expands an operand when the test gets to it. What `&&` or `||` leaves out was expanded too,
+  so that its commands ran. `[[ -e <(cmd) ]]` works, a test with a mistake in it says so, and an unset
+  variable in one ends a `set -u` script.
+- `printf '%d' 5000000000` printed 705032704. `printf` writes whole numbers of 64 bits now.
+- `for ((...)) { ...; }` and `for x in a b; { ...; }` are loops. `{` and `}` are plain words except where
+  a command may begin, so `[ "$c" = } ]` in a function and `case $c in {)` are no syntax errors, and
+  `{ echo a }` needs a `;` before its `}`, as in bash.
+- `set -x` expands `PS4` each time and repeats its first character in `$(...)`, `eval`, a sourced file and
+  a trap. It shows the heads of `for` and `case`, each test of `[[ ]]`, and assignments as written.
+- A built-in command refuses an option that it doesn't know with its usage line and status 2, also
+  `set -Z`, which did nothing. All of them take `--`. `kill ''`, which signalled the script and
+  everything it had started, is refused, `exit 1 2` doesn't end the shell, and `trap EXIT` and
+  `trap 2 3` reset those traps.
+- `read -t` ends in time though input keeps coming, `read -u` with a number that isn't open fails, where
+  it waited for ever on Linux, and `read -p` prompts only at a terminal. `getopts` sets its variable to
+  `?` at the end, follows `OPTERR=0`, and names the script in its messages.
+- `set -n` stops a script, `set -P` makes `cd` and `pwd` give paths without links, and `set +H` turns
+  history expansion off.
+- Tab completes names behind `~/`, and the `~` stays in the line. Behind `cd` it offers only directories.
+- `help` describes every command, in lines that fit the window, and has `-d` and `-s`. `exsh --help` and
+  `--version` print the same as those of PSCAL's other programs, an unknown option gives two lines and
+  status 2, and `exsh testjobs` runs the script of that name.
+- The manual says [what bash has and exsh doesn't](docs/exsh_overview.md#what-bash-has-and-exsh-doesnt).
+- iOS and Mac apps: a pattern keeps what it says itself: `./*` found `-rf` and not `./-rf`, so that
+  `rm ./*` took a file of that name for its options. Tab works behind `~/`, where it did nothing.
+- iOS and Mac apps: `cd -P` and `pwd -P` give the path without links, `umask` is the tab's own, and
+  `type -t` says `file` for the apps' tools, as for any program.
 - iOS and Mac apps: each tab has functions, aliases, `shopt` options and `bind` settings of its own.
   They were shared, and two tabs that started at once could end the app.
 - iOS and Mac apps: a long pipeline or many jobs no longer run out of files at 256 for the whole

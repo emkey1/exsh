@@ -121,15 +121,14 @@ typedef struct {
     /* Where the token just read starts in the source. */
     size_t token_start;
     bool final_newline_given;
-    /* Set by the parser inside a subshell, where an unquoted ')' that opened
-     * nothing in its word closes the subshell instead of being a literal. */
-    bool rparen_closes;
     /* Unquoted '(' words in this command that no ')' has closed yet, as in `find . ( -name a )`:
      * a ')' is a word only while one is open, and otherwise a syntax error, as in bash. */
     int open_literal_parens;
     /* Set by the parser between [[ and ]], and after =~ for the one word it applies to. */
     bool dbracket;
     bool dbracket_regex;
+    /* The word just read was an assignment in front of a command, so another may follow. */
+    bool after_assignment;
 } ShellLexer;
 
 void shellInitLexer(ShellLexer *lexer, const char *source);

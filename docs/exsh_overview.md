@@ -30,9 +30,12 @@ Options come before the script, and those of one letter can be combined, as in `
 - `-i` makes the shell interactive whatever it runs: it reads the startup file, and `$-` has an `i`.
 - `-l` or `--login` reads `/etc/profile` and `~/.profile` first, unless `--noprofile` is given. An
   interactive login shell reads `~/.exshrc` too, which bash leaves to the profile.
-- `--rcfile <file>` names another startup file than `~/.exshrc`, and `--norc` means none.
-- `--posix` is `-o posix`, and `--` or `-` ends the options.
-- `--version`, or `-v` alone, prints the version.
+- `--rcfile <file>` (or `--init-file <file>`) names another startup file than `~/.exshrc`, and
+  `--norc` means none.
+- `--posix` is `-o posix`, and `--` or `-` ends the options. `--noediting` is taken and changes
+  nothing.
+- `--help`, or `-h` alone, prints every option, and `--version`, or `-v` alone, the version. With
+  other options `-h` and `-v` are those of `set`.
 - `-c <command> [name] [args...]` executes an inline command string. When
   additional arguments follow the string, the first argument becomes `$0` for
   diagnostics and the remainder populate the positional parameters so inline
@@ -43,8 +46,10 @@ The tracing, bytecode inspection and run flags are those of the other front ends
 - `--dump-ast-json` writes the parsed program to stdout in JSON form.
 - `--dump-bytecode` disassembles the compiled bytecode before execution.
 - `--dump-bytecode-only` disassembles and exits without running the VM.
-- `--dump-ext-builtins` lists available shell builtins.
+- `--dump-ext-builtins` lists the shell's own commands.
+- `--ext FILE` loads more built-in functions from a shared library; the `builtin` command calls them.
 - `--no-cache` compiles fresh; it neither reads nor writes the bytecode cache.
+- `--verbose` says whether the script was compiled or its kept bytecode used.
 - `--bundle <script> [-o out]` writes the script as one executable instead of
   running it: a copy of `exsh` with the compiled script and its text appended.
   Run the result with the script's arguments. This is for distribution, not
@@ -64,10 +69,12 @@ The tracing, bytecode inspection and run flags are those of the other front ends
   effectful builtins.
 - `--prune-cache` removes cache entries whose source file no longer exists, then exits.
 - `--semantic-warnings` enables semantic analysis diagnostics prior to execution.
+- `-d` prints the VM's state with a run-time error: its stack, the calls and the
+  instructions around it.
 - `--vm-trace-head=<N>` traces the first `N` VM instructions (the same toggle as
   the Pascal and CLike front ends).
 
-Example scripts live under `Examples/exsh/` and cover pipelines, conditionals,
+Example scripts are in `examples/exsh/` and cover pipelines, conditionals,
 and environment-aware builtins.
 
 Omitting the command string after `-c` emits the diagnostic `exsh: -c: option
@@ -169,46 +176,102 @@ template under `etc/skel/.exshrc` that configures a colourful prompt, quality of
 life aliases, PSCAL builtin helpers, and hooks for per-machine overrides. Copy
 the file to your home directory (or use it as a reference when building your
 own) to get a sensible default environment immediately.
+
+## What bash has and exsh doesn't
+
+A script for bash 5.2 is meant to run unchanged, with the same output, messages and status. Two
+kinds of tests compare the shells directly: the `bash_parity_*` scripts in `tests/tests`, and the
+600 small ones in `small_scripts.txt` there. Where bash 5.3 does something else, exsh does what
+5.2 does. The differences that a script is likely to meet stand here, and `known_differences.txt`
+holds a script for each line of the first three lists, so that they stay true.
+
+### Missing
+
+A script that uses one of these gets a message.
+
+- `select` is a syntax error, so a script with one doesn't start.
+- `coproc`, `compgen`, `complete`, `compopt`, `fc` and `suspend` are commands that exsh doesn't
+  find.
+- `${x@E}`, `${x@P}`, `${x@A}`, `${x@a}`, `${x@K}`, `${x@k}`, `${x~}` and `${x~~}` are bad
+  substitutions, which end a script. `${x@Q}`, `${x@U}`, `${x@u}` and `${x@L}` work.
+- `printf '%(%Y)T'`; `date +%Y` does the same.
+- Options: `cd -@`, `declare -I` and `-c`, `readonly -f`, `hash -p`, `-d` and `-l`, `enable -s`,
+  `-d` and `-f`, `help -m` and patterns for `help`, every option of `dirs`, `pushd` and `popd`,
+  every one of `bind` but `-p`, and `test -R`. `bg` takes one job.
+
+These variables are not set: `BASH_COMMAND`, `BASH_SUBSHELL`, `BASH_ARGV0`,
+`BASH_EXECUTION_STRING`, `BASHOPTS`, `SHELLOPTS`, `SRANDOM`, `DIRSTACK`, `GROUPS`, `HISTCMD`,
+`COMP_WORDBREAKS` and `SHLVL`. `$_` is empty until a command has run.
+
+### Taken without effect
+
+These give no message. Look here when a script does something else than under bash.
+
+- `declare -n` and `local -n`: the variable holds the other one's name and is not the other one.
+- `export -f`: a bash or exsh that the script starts doesn't have the function. A subshell does.
+- `shopt` knows all of bash's options and keeps them. These do something: `dotglob`, `execfail`,
+  `expand_aliases`, `extglob`, `failglob`, `globskipdots`, `inherit_errexit`, `nocaseglob`,
+  `nocasematch`, `nullglob`, `patsub_replacement`, `shift_verbose`, `varredir_close` and
+  `xpg_echo`. The others don't, `globstar` (`**` is `*`), `lastpipe` and `localvar_inherit` among
+  them.
+- `set -b`, `-k`, `-p`, `-t` and `-v`, `read -e` and `-i`, and what `bind 'set ...'` sets.
+- Variables that bash looks at: `CDPATH`, `GLOBIGNORE`, `BASH_ENV`, `BASH_XTRACEFD` and
+  `BASH_COMPAT`, and at a prompt `PROMPT_COMMAND`, `PS0`, `PROMPT_DIRTRIM`, `HISTCONTROL`,
+  `HISTIGNORE`, `HISTTIMEFORMAT` and `IGNOREEOF`.
+
+### Different
+
+- An associative array gives its elements in the order in which they were set. In bash the order
+  is its own.
+- A function's text isn't kept. `declare -f` and `type` name a function without it, and `set`
+  leaves functions out.
+- An alias is looked up when its command runs, not when the line is read. So it works on the line
+  that defines it, and one that opens a group, as `alias b='{ echo'`, doesn't work.
+- `set -x` shows letters behind a backslash in `PS4`, such as `\w`, as they are, and
+  `export x=1` as one line.
+- A `DEBUG` trap doesn't run for the head of a `for`, nor once more as a function begins under
+  `set -T`, and one that fails doesn't end a script under `set -e`.
+- `set -o posix` doesn't end a script when one of the special built-in commands fails.
+- `RANDOM`, `SECONDS`, `EPOCHSECONDS` and `LINENO` stay what they are after `unset`.
+- `<(cmd)` and `>(cmd)` don't set `$!`, so `wait` can't wait for them.
+- A mistake between `[[` and `]]` shows when the command runs, with status 2, and not before the
+  script starts.
+- After an assignment to a read-only variable inside a compound command of several lines, what
+  follows that command on its last line still runs. As under bash, the rest of the assignment's
+  own line doesn't.
+- Parentheses among a command's words need no quotes: `find . ( -name a )` runs. In bash it is a
+  syntax error.
+- `jobs` shows a compound command as it was written, where bash lays it out again, and `jobs -l`
+  gives a pipeline one line.
+- A hard limit that `ulimit` sets in `$(...)` sets only the soft one there, since a substitution
+  runs in the shell's own process.
+- A script with more than 65,536 different words is refused.
+- Adding elements one by one to an array of thousands is slow: 20,000 times `a+=(x)` can take half
+  a minute. `mapfile`, `read -a` and `a=(...)` fill one of any size at once.
+
+### In the apps
+
+In the iOS and Mac apps the shell and the tools are parts of one program, and nothing is started
+as a process of its own.
+
+- A command is found by its name alone: `/bin/ls` and `ls` are the same, and `/bin/cd` moves the
+  shell. `type ls` says `ls is a smallclue applet`, `type -t ls` says `file`, and `which` gives
+  no paths. There is no command `bash`; `sh` and `exsh` are this shell.
+- `exec -a` and `exec -l` don't change the name that a program sees, and `$0` in `sh -c 'cmd'` is
+  `exsh`.
+- On iOS a symbolic link to an absolute path, as `ln -s /a/b c` makes one, leads nowhere. Use a
+  relative one: `ln -s a/b c`.
+- A shell that another one kills, or whose tab is closed, ends without its `EXIT` trap. One that
+  ends itself, also by `kill $$`, runs it.
+- A tool in the foreground is no child of the shell, so a `CHLD` trap runs only for subshells and
+  jobs.
+
 ## Builtins and interaction with the VM
 
 exsh reuses the shared builtin registry defined in pscal-core's `src/backend_ast/builtin.c` and
 extends it with orchestration helpers implemented in
 pscal-core's `src/backend_ast/shell.c`. The following categories are available out of the box:
 
-- What a script without PSCAL extensions gets is meant to be what bash does, down
-  to the status and the words a command sees: quoting, all of `${...}`, arithmetic,
-  `[[ ]]` with `=~`, brace and tilde expansion, arrays, process substitution and
-  `set -aCefuvx`. Aliases expand at a prompt, and in a script only after
-  `shopt -s expand_aliases`. The `bash_parity_*` tests compare the two directly. Still
-  different: `select`, `compgen`/`complete`/`compopt`, `suspend`, `declare -n`,
-  `printf '%(fmt)T'`, `exit abc` and `{ }` as the body of a `for (( ))`. A job's text in `jobs` is as it was
-  written, where bash lays a compound command out again, and `jobs -l` gives a pipeline one
-  line. A hard limit set in `$(...)` on a host sets only the soft one, as the substitution
-  is this process.
-  `set` and `declare` list variables
-  but not functions, since a function keeps no source to print. A failed
-  assignment with no command, such as `readonly r=1; r=2`, and failed arithmetic in a word
-  drop the rest of their line and the script reads on, as under bash, but after a compound
-  command over several lines what follows it on its last line still runs. `declare -A` and
-  `local -A` can't be used inside a function, a name that `declare` gave no value is set, to
-  nothing, and `RANDOM`, `SECONDS` and `EPOCHSECONDS` stay what they are after `unset`.
-  Arithmetic syntax errors say `syntax error`, as
-  bash does up to 5.2, where 5.3 says `arithmetic syntax error`. Unquoted parentheses among
-  a command's words are plain words,
-  so `find . ( -name a )` runs where bash reports a syntax error. `set -o posix` does not make a
-  failing special builtin end the script, `set -v` is accepted but prints nothing,
-  `set -x` and a `DEBUG` trap leave out the header of a `for` or `case`, a trace inside
-  `eval` or `$(...)` starts with a single `+`, and `[[ ]]` expands all of its operands first and
-  runs one bash can't parse, such as `[[ a == ]]`. A script with more than 65,536 different
-  words is refused. On iOS, where nothing
-  execs, `./f` runs without the execute bit and `cd` resolves links at once; `/bin/x`
-  means `x`, so `/bin/cd` moves the shell, and `which` names builtins and applets, since
-  they have no file; `exec` and `env` run a program as a call, and `exec -a` and `-l`
-  do not change its name.
-  A signal that would end the shell there takes effect at its next command, after any
-  foreground command or `wait`, and its caller sees status 128 + the signal rather than a death by
-  signal; and a foreground applet is not a child, so `trap ... CHLD` runs only for
-  subshells and jobs.
 - Things inside one another have a limit, and what lies beyond it is an error, not a crash.
   `$(...)`, `${...}`, `$((...))` and `<(...)` may be written 1,000 levels deep, `{a,b}` 500 and
   extended patterns 200. Compound commands, parentheses in arithmetic, calls of functions,
@@ -242,9 +305,9 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   the shell's afterwards. The shell's jobs are no children of its own: it can list them,
   `wait` does not wait for them, and `wait -n` gives 0 at once for each, then 127, as
   bash does. It reads to end of file, so it waits for a job that still holds
-  its output, as bash does, and an interrupt ends that wait. Still different: an `EXIT`
-  trap set in a substitution does not run, and a trap it sets takes that signal even when
-  it was sent to the shell. On iOS `x=$(a | b > f &)` also waits for the job, whose last
+  its output, as bash does, and an interrupt ends that wait. Still different: a trap
+  that a substitution sets takes its signal also when it was sent to the shell, and
+  `kill $BASHPID` in one, or a signal that nothing there handles, ends the shell. On iOS `x=$(a | b > f &)` also waits for the job, whose last
   stage keeps a copy of the pipe.
 - `{name}> f`, with any redirection operator, lets the shell pick a descriptor from 10 up
   and puts its number in `name`, which may be an array element. It stays open after the
@@ -260,10 +323,8 @@ pscal-core's `src/backend_ast/shell.c`. The following categories are available o
   stays in the shell on a program, where under bash the process has it.
 - Shell control builtins (`cd`, `pwd`, `exit`, `alias`, `export`, `setenv`,
   `unset`, `unsetenv`) and an interactive `help` builtin for listing and
-  describing available commands. The directory-stack helpers (`dirs`, `pushd`,
-  `popd`) mirror Bash: they maintain `$PWD`, print the stack after each
-  mutation, and reject unsupported flag combinations so parity tests stay
-  precise.
+  describing available commands. `dirs`, `pushd` and `popd` keep the stack of
+  directories as in bash, but take no options.
 - Pipeline helpers (`__shell_exec`, `__shell_exec_body`, `__shell_pipeline`,
   `__shell_and`, `__shell_or`, `__shell_subshell`, `__shell_loop`, `__shell_if`).
   A subshell, and any compound command that is a pipeline stage or in the
@@ -416,9 +477,9 @@ snapshot of pool usage for dashboards and logs.
 
 The bundled examples demonstrate these helpers in practice:
 
-- `Examples/exsh/threading_demo` runs a DNS lookup alongside a timer and prints
+- `examples/exsh/threading_demo` runs a DNS lookup alongside a timer and prints
   the stored result.
-- `Examples/exsh/parallel-check` scales the pattern across an arbitrary host
+- `examples/exsh/parallel-check` scales the pattern across an arbitrary host
   list, tagging each slot via `ThreadSetName` before reporting success and
   failure counts.
 
@@ -431,8 +492,8 @@ and can appear inside pipelines, and leading `!` prefixes invert pipeline exit
 statuses. `time` is a keyword in front of a pipeline, with `-p` and `TIMEFORMAT`;
 quoted (`\time`) it is the command or applet. Multi-line `for` loops with backslash continuations and complex
 `case` clauses split across lines (including pattern alternation with `|`) are
-all recognised. Targeted regression scripts under `Tests/exsh/tests/`
-exercise these constructs so future grammar work can expand safely.
+all recognised. The scripts in `tests/tests` test these constructs, most of them against
+what bash does.
 
 Because `exsh` feeds every script through the same VM, shell programs can invoke
 VM builtins directly—for example calling `HttpRequest` from a pipeline stage or
@@ -442,8 +503,8 @@ exposed through the same dispatch table as other front ends.
 
 ## Working with examples and tests
 
-Sample scripts demonstrating pipelines, conditionals, and environment-focused
-builtins live in `Examples/exsh/`. The regression suite under `Tests/exsh/`
-runs these scripts through `build/bin/exsh`, checks stdout/stderr, and verifies
-exit codes. The CI workflow executes the new suite alongside the Pascal, CLike,
-and Rea test runs.
+Sample scripts with pipelines, conditions and the VM's routines are in `examples`
+(`Examples/exsh` in the PSCAL repository). `tests/run.sh` runs the scripts in
+`tests/tests` with exsh, and with bash where the two should do the same, and compares
+output, messages and exit status; `tests/exsh_interactive_test_harness.py` types into
+an exsh on a terminal of its own. PSCAL's `ctest` runs both.

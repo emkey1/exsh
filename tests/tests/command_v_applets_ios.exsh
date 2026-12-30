@@ -13,6 +13,7 @@ for name in $(smallclue-help | awk 'NR > 1 { print $1 }'); do
 done
 [ $count -gt 100 ] || echo "only $count tools listed"
 type mkdir echo pwd
+type -t mkdir echo pwd if   # scripts compare this with bash's words
 command -v mkdir tar no-such-tool
 echo "$?"
 f() { :; }

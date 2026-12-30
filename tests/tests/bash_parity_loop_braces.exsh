@@ -1,0 +1,46 @@
+# Bash takes { ... } for do ... done in both kinds of `for`. Exsh called it a syntax error.
+echo "-- arithmetic"
+for ((i=0; i<3; i++)) { echo $i; }
+for ((i=0; i<2; i++)); { echo $i; }
+for ((i=0; i<2; i++))
+{
+  echo $i
+}
+for ((i=0; i<2; i++))   # a comment
+{ echo $i
+}
+for ((;;)) { echo once; break; }
+for ((i=0; i<5; i++)) { ((i == 1)) && continue; ((i == 3)) && break; echo $i; }; echo "after $i $?"
+for ((i=0; i<3; i++)) do echo $i; done
+
+echo "-- words"
+for x in a b; { echo $x; }
+for x in a b
+{ echo $x; }
+for x in; { echo bad; }; echo $?
+set -- p q; for x; { echo $x; }
+for x
+{ echo $x; }
+for x do echo $x; done
+for x in {1..3}; { for y in a b; { echo $x$y; }; }
+for x in a b; { if [ $x = a ]; then { echo first; }; else echo rest; fi; }
+
+echo "-- inside others"
+f() for x in 1 2; { echo $x; }; f
+g() { for ((k=0; k<2; k++)) { [ $k = 1 ] && return 7; echo $k; }; }; g; echo $?
+for x in a b; { echo $x; } > /dev/null; echo quiet
+for x in c b a; { echo $x; } | sort
+echo $(for x in a b; { echo $x; }) "$(for ((i=0;i<2;i++)) { printf $i; })"
+for x in a b; { echo $x; } & wait $!; echo $?
+for x in a b; { read line; echo "$x $line"; } <<END
+one
+two
+END
+true && for x in a; { echo $x; } || echo bad
+(for x in a b; { echo $x; exit 3; }); echo $?
+
+echo "-- errors"
+for bad in 'for x { echo; }' 'for x in a b { echo; }' 'for x in a; { }' 'for x in a; { echo; done' 'for x in a; do echo; }' \
+           'for ((;;)) { echo }' 'for ((;;)) { }' 'while false; { echo; }' 'until true; { echo; }' 'if true; { echo; }'; do
+  (eval "$bad") 2>/dev/null; echo "$? $bad"
+done

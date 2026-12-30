@@ -3,7 +3,7 @@
 The exsh front end ships with a few minimal scripts that are used by the
 regression suite and serve as reference material for new programs. Each script
 lives alongside this README so you can run it directly with the `exsh`
-executable (for example, `build/bin/exsh Examples/exsh/pipeline`).
+executable (for example, `exsh pipeline` in this folder).
 
 ## `pipeline`
 
@@ -125,8 +125,8 @@ builtin ThreadGetResult "$tid" bool:true >/dev/null 2>&1 || true
 and reports whether they resolved. It tags every worker with `ThreadSetName`
 for easier logging, waits on each handle, and releases the cached status/value
 pair with `ThreadGetResult(handle, true)` (the `bool:true` argument) before
-printing the summary. Run `build/bin/exsh Examples/exsh/parallel-check \
-github.com example.com` to see the concurrent transcript.
+printing the summary. Run `exsh parallel-check github.com example.com`
+to see the concurrent transcript.
 
 ## `sierpinski`
 
@@ -147,8 +147,7 @@ You can customise the recursion depth (up to 13) and drawing character via
 `SIERPINSKI_LEVEL` and `SIERPINSKI_CHAR`:
 
 ```sh
-SIERPINSKI_LEVEL=9 SIERPINSKI_CHAR="#" build/bin/exsh \
-    Examples/exsh/sierpinski
+SIERPINSKI_LEVEL=9 SIERPINSKI_CHAR="#" exsh sierpinski
 ```
 
 ## `sierpinski_threads`
@@ -170,8 +169,7 @@ inside a single exsh process. By default it uses level 13 detail; set
 the recursion depth and drawing character:
 
 ```sh
-SIERPINSKI_LEVEL=9 SIERPINSKI_CHAR="#" build/bin/exsh \
-    Examples/exsh/sierpinski_threads
+SIERPINSKI_LEVEL=9 SIERPINSKI_CHAR="#" exsh sierpinski_threads
 ```
 
 ## `logical`
@@ -238,7 +236,7 @@ cmake --build build
 You can then run any script directly:
 
 ```sh
-build/bin/exsh Examples/exsh/pipeline
+build/exsh examples/exsh/pipeline
 ```
 
 Pass additional arguments after the script path to expose them to `$0`, `$1`,

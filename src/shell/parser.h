@@ -24,7 +24,6 @@ typedef struct {
     bool panic_mode;
     unsigned int next_rule_mask;
     ShellPendingHereDocArray *pending_here_docs;
-    unsigned int structural_closer_mask;
     /* The parse stopped because the source ended inside a construct that more
      * text could still finish, rather than because the text was wrong. */
     bool incomplete;

@@ -1,0 +1,13 @@
+# help describes every command that the shell has, and its own lines fit a window of 80 columns
+enable -a | while read -r word name; do
+    help "$name" > /dev/null || echo "no text for $name"
+    [ -n "$(help -s "$name")" ] || echo "no usage for $name"
+done
+help -l | while read -r name rest; do
+    type "${name%% *}" > /dev/null || echo "$name does not exist"
+done
+{ help; help -l; help -l | while read -r name rest; do help "$name"; done; } |
+    while IFS= read -r line; do [ ${#line} -lt 80 ] || echo "too wide: $line"; done
+help -d cd pwd
+help nosuch; echo "$?"
+help cd nosuch > /dev/null 2>&1; echo "$?"

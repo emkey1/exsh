@@ -20,7 +20,7 @@
         "env": {
             "RUN_VPROC_TESTS": "1"
         },
-    "expected_stdout": "pipeline-help-grep:start\nhistory     Display or change the history list.\npipeline-help-grep:status:0"
+    "expected_stdout": "pipeline-help-grep:start\n1\npipeline-help-grep:status:0"
   },
   {
     "id": "pipeline_clike_head_ios",
@@ -181,7 +181,7 @@
         "env": {
             "RUN_VPROC_TESTS": "1"
         },
-        "expected_stdout": "pipeline-bg-pipe-redirect:start\nhistory     Display or change the history list.\npipeline-bg-pipe-redirect:end"
+        "expected_stdout": "pipeline-bg-pipe-redirect:start\n1\npipeline-bg-pipe-redirect:end"
   },
   {
     "id": "pipeline_bg_tool_redirect_ios",
@@ -1082,6 +1082,15 @@
             "expect": "match_bash"
         },
         {
+            "id": "help_every_command",
+            "name": "help describes every command",
+            "category": "builtins",
+            "description": "Each command of the shell has a text, each text a command, and the lines fit a narrow window.",
+            "script": "Tests/exsh/tests/help_every_command.exsh",
+            "expect": "runtime_ok",
+            "expected_stdout": "cd - Change the current directory.\npwd - Print the current directory.\n1\n1"
+        },
+        {
             "id": "builtin_umask_basic",
             "name": "umask prints numeric and symbolic forms",
             "category": "builtins",
@@ -1097,16 +1106,15 @@
             "description": "Invalid digits produce a runtime error without changing the mask.",
             "script": "Tests/exsh/tests/umask_invalid.exsh",
             "expect": "runtime_error",
-            "expected_stderr_substring": "umask: invalid mode '18'"
+            "expected_stderr_substring": "umask: 18: octal number out of range"
         },
         {
             "id": "builtin_umask_too_many",
-            "name": "umask rejects extra operands",
+            "name": "umask takes its first operand",
             "category": "builtins",
-            "description": "Supplying more than one operand triggers a runtime error.",
+            "description": "What stands behind the mask is ignored, as in bash.",
             "script": "Tests/exsh/tests/umask_too_many.exsh",
-            "expect": "runtime_error",
-            "expected_stderr_substring": "umask: too many arguments"
+            "expect": "match_bash"
         },
         {
             "id": "typeset_integer_attribute",
@@ -1975,6 +1983,14 @@
             "expect": "match_bash"
         },
         {
+          "id": "bash_parity_glob_text",
+          "name": "a pattern's own text stays in what it finds",
+          "category": "parity",
+          "description": "./*, dd/../*, dd/.*, doubled slashes and quoted brackets, with globskipdots, dotglob, nocaseglob and extglob.",
+          "script": "Tests/exsh/tests/bash_parity_glob_text.exsh",
+          "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_cd_logical",
             "name": "cd keeps the logical path",
             "category": "parity",
@@ -1989,7 +2005,7 @@
             "description": "Case modification, negative subscripts, zero-padded ranges, ;& and ;;&, [[ -v ]], declare -A, declare -l and -u, ${x@Q}.",
             "script": "Tests/exsh/tests/bash5_forms.exsh",
             "expect": "runtime_ok",
-            "expected_stdout": "Abc ABC\naBC abc\nABc\nAB CD\nbcde\nz y\n01 02 03\n1\n2\n1\n2\n2\n3\nset\nunset\nv x y 2\n12\n9 9\nabc\nABC\n'it'\\''s'\n1 3 5 7 9 10 7 4 1\ny\n2\n2 0 1\nstatus 1\n0\nstatus 1\ny\nz\nw\nv\nu\na.c b.c\nb.c\na.c a.h\nyes\nversioned\n5\n3\n127\n4\n4\n127\n6\n7\n9\n3\n127\n4\n127\n3\nv w\none\ntwo\n3\ndeclare -i n=\"3\"\ndeclare -- v=\"1\"\ndeclare -x pe\ndeclare -- gv=\"l\"\ndeclare -- gv=\"g\"\ndeclare -- lv\ndeclare -- lv\ndeclare -x lx=\"1\"\ndeclare -- a=\"1\"\ndeclare -- b=\"x y\"\n[unset] [e] [0]\ndeclare -- v\nrc=0\n1\ndeclare -- sa=\"1\"\n0\nv\n[in 3]\nout 3\n[in 0]\nout 0\nreturn word 2\nreturn outside 2\neval return outside 2\nbreak word 2\ntoo many 2\nbare return in ERR 5\nx\nbare return after a command 6\nnumber in ERR 8\narithmetic in ERR 2\nnested with -E 7\nr2\nr2\na function's own stays\ndashes\nabc|d|\n[ -v ] 0\n[ -v ] 1\ntest -v 0\n[ -v ] 1\n[ -v ] 1\n[[ -v ]] 1\nlast word 0\nok set\nhigh\nhi\n[a]\ndiffer\nreused\na\nb\n[a]\nviadup\n[a]\n[line]\n[text]\nb\nok set 2\nkeyed\n2\n[procsub]\nprefix set []\ndigit 127\nnot a name 127\nempty 127\nstar 127\nspace 127\nquoted 127\na{fd}\nnot a target\nreadonly 1 1\nunset 1\nnegative 1\nnot open 0\nno file 1 [none]\nclosed source 1 [none]\non a builtin 1 [none]\n[] set\n[line]\nx\ny\nin\nout\ny\ny\ncommand set\nprefix set\nchild\nback\nwrote\nclosed 1\nten closed 1\nin\nin\n1\n2\n3\n1\n2\n[a]\nmade\n[none]\nstill open 0\nopen\n[set] [none]\nset\n[none]\nset\n[none]\nset\n[none]\n[none]\nx\n[none]\n[none]\n[none]\na\n[none]\nb\n[none]\nc\ngone with it 1\ngone with it 1\nz\ngone with it 1\nw\nclosed in it 1\nv\n[nested 1]\nreplaced 0\n[rc 0]\n[rc 0\nrc 127]\n[rc 0\nrc 0\nrc 127]\n[rc 4\nrc 0\nrc 127]\n[rc 3]\nafter 3\n[rc 0]\nafter 6\n[in 0\nout 0]\n[listed]\n[rc 0]\nstill its own 143\n[kill 1]\ndone\n[rc 0]\n[rc 0]\n[rc 0]\n[rc 0]\n[rc 0\nrc 127]\ndisowned [rc 127]\nnone [rc 127]\na subshell has none 127\nnor one inside it [rc 127]\nnor a stage [rc 127]\nnamed 4\nother 3\nfirst of two 4\nby job 5\npast an unknown 7\npast bad ones 7\nunknown 127\nnot a number 127\nno job 127\ndashes 12\nbare dashes 0\n-p 8 0\n-p named 8 0\n-p plain 9 0\n-p job 9 0\n-np 9 0\n-p none 127 [unset]\n-p bare 0 [unset]\n-f 10\n-fn 10\nbad option 2\nno name 2\nbad name 1\nreadonly 1\nleft 3\n[set] [set]\nx\ntwo 0\n[set]\nx\n[none]\nprog\n[none]\njob\n[none]\nstage\nout\nafter [set]\n[keep]\nwas\nread side 0\nfailed word 1\n[none]\nclosed 1\n[none]\nclosed 1\n[none]\nclosed 1\n127 [none]\nclosed 1\n127 [none]\n[none]\nx\n[set]\nstays 0\n[set]\n[set]\n[none]\nx\n[set]\n[none]\ny\n[set]\n[none]\nz\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\noff 1\n-q 1\non 0\noff again 1\nshopt -u varredir_close\na\n[set]\nclosed 1\n[set]\nclosed 1\nb\n[set]\nclosed 1\nc\nopen 0\n[none]\nprocsub 0\nprocsub 0\nprocsub 0\nprocsub 127\nnone 127\nown 4\nby job 0\nnamed in a substitution 0\nstill its own 0\ntwo names 1\ntwo names 1\nnot a name 1\nempty 1\n['x y'] ['x y']\nname rejected\nelement rejected\nspaced 0\n1/0+1: division by 0 (error token is \"0+1\")\n1 / 0 : division by 0 (error token is \"0 \")\n1  /  0  : division by 0 (error token is \"0  \")\n1/(0): division by 0 (error token is \"(0)\")\n1/(2-2)+3: division by 0 (error token is \"(2-2)+3\")\n1/-0: division by 0 (error token is \"-0\")\n1/!1: division by 0 (error token is \"!1\")\n1/0/2: division by 0 (error token is \"0/2\")\n1%0%2: division by 0 (error token is \"0%2\")\n1/x+1: division by 0 (error token is \"x+1\")\n1?1/0:2: division by 0 (error token is \"0:2\")\n1/0,2: division by 0 (error token is \"0,2\")\n1/a[0]: division by 0 (error token is \"a[0]\")\n1/a[0]+1: division by 0 (error token is \"a[0]+1\")\n1/0 1: division by 0 (error token is \"0 1\")\n1/0?1:2: division by 0 (error token is \"0?1:2\")\n1/\n0: division by 0 (error token is \"\n0\")\n1/ \n 0: division by 0 (error token is \"\n 0\")\n2 0 1\nx /= 0 : division by 0 (error token is \"0 \")\nlet: x = 1 / 0 : division by 0 (error token is \"0 \")\n((: 1 / 0 : division by 0 (error token is \"0 \")\n((: 1/0  : division by 0 (error token is \"0  \")\n((: i = 1 / 0 : division by 0 (error token is \"0 \")\n((: 1 2 : syntax error in expression (error token is \"2 \")\n((: \n1/0: division by 0 (error token is \"0\")\n((: 1/0\n: division by 0 (error token is \"0\n\")\n1 / 0 : division by 0 (error token is \"0 \")\nx: 1 / 0 : division by 0 (error token is \"0 \")\na[0]: 1/0: division by 0 (error token is \"0\")\n1 / 0 : division by 0 (error token is \"0 \")\n1+ : syntax error: operand expected (error token is \"+ \")\n1 + : syntax error: operand expected (error token is \"+ \")\n1**: syntax error: operand expected (error token is \"**\")\nx+=: syntax error: operand expected (error token is \"+=\")\nx<<=: syntax error: operand expected (error token is \"<<=\")\n1<<: syntax error: operand expected (error token is \"<<\")\n1<=: syntax error: operand expected (error token is \"<=\")\n1&&: syntax error: operand expected (error token is \"&&\")\n1||: syntax error: operand expected (error token is \"||\")\nx= : syntax error: operand expected (error token is \"= \")\n1 == : syntax error: operand expected (error token is \"== \")\n1 ? : expression expected (error token is \"? \")\n1?2: : expression expected (error token is \": \")\n1 ? 2 : `:' expected for conditional expression (error token is \"2 \")\n2 ** -1 : exponent less than 0 (error token is \"1 \")\n- : syntax error: operand expected (error token is \"- \")\n-- : syntax error: operand expected (error token is \"- \")\n1 -- : syntax error: operand expected (error token is \"- \")\n1**2**: syntax error: operand expected (error token is \"**\")\n2#: invalid integer constant (error token is \"2#\")\n16#: invalid integer constant (error token is \"16#\")\n1/0: division by 0 (error token is \"0\")\n12 3\n1+: syntax error: operand expected (error token is \"+\")\n((: 1/0: division by 0 (error token is \"0\")\n1 / 0 : division by 0 (error token is \"0 \")\n3\nx: 1/0: division by 0 (error token is \"0\")\n1/0: division by 0 (error token is \"0\")\n\"1\" : syntax error: operand expected (error token is \"\"1\" \")\nx+y=2: attempted assignment to non-variable (error token is \"=2\")\n-x=2: attempted assignment to non-variable (error token is \"=2\")\n++x++: ++: assignment requires lvalue (error token is \"++\")\n--x++: ++: assignment requires lvalue (error token is \"++\")\n++x--: --: assignment requires lvalue (error token is \"--\")\n++x++y: ++: assignment requires lvalue (error token is \"++y\")\nset -u (( 1\nset -u let 1\nset -u word 1\nset -u for 1\nset -u test 1\nreadonly (( 1\nreadonly let 1\nreadonly word 1\nset -e 1\nerr\nERR (( 1\nerr\nERR let 1\nerr\nERR test 1\nx y\n1\ncaller word 2\n300\nulimit empty 1\nulimit negative 2\nulimit option 2\nulimit pipe 1\nulimit pipe read 0\nexec binary 126\nTerminated sleep\nrc=0\nrc=1\nambiguous 1\nambiguous 127\nambiguous 1\nambiguous 1\nlisted 0\nlisted 0\nnot a pid 1\nno such job\nwaited 127\n[1]+ Running sleep 9 &\n[1]+ Running sleep 9 &\na\n[a]\na\n[a]\na\n[a]\nits own\nits own\n$1\n1\n"
+            "expected_stdout": "Abc ABC\naBC abc\nABc\nAB CD\nbcde\nz y\n01 02 03\n1\n2\n1\n2\n2\n3\nset\nunset\nv x y 2\n12\n9 9\nabc\nABC\n'it'\\''s'\n1 3 5 7 9 10 7 4 1\ny\n2\n2 0 1\nstatus 1\n0\nstatus 1\ny\nz\nw\nv\nu\na.c b.c\nb.c\na.c a.h\nyes\nversioned\n5\n3\n127\n4\n4\n127\n6\n7\n9\n3\n127\n4\n127\n3\nv w\none\ntwo\n3\ndeclare -i n=\"3\"\ndeclare -- v=\"1\"\ndeclare -x pe\ndeclare -- gv=\"l\"\ndeclare -- gv=\"g\"\ndeclare -- lv\ndeclare -- lv\ndeclare -x lx=\"1\"\ndeclare -- a=\"1\"\ndeclare -- b=\"x y\"\n[unset] [e] [0]\ndeclare -- v\nrc=0\n1\ndeclare -- sa=\"1\"\n0\nv\n[in 3]\nout 3\n[in 0]\nout 0\nreturn word 2\nreturn outside 2\neval return outside 2\nbreak word 2\ntoo many 1\nbare return in ERR 5\nx\nbare return after a command 6\nnumber in ERR 8\narithmetic in ERR 2\nnested with -E 7\nr2\nr2\na function's own stays\ndashes\nabc|d|\n[ -v ] 0\n[ -v ] 1\ntest -v 0\n[ -v ] 1\n[ -v ] 1\n[[ -v ]] 1\nlast word 0\nok set\nhigh\nhi\n[a]\ndiffer\nreused\na\nb\n[a]\nviadup\n[a]\n[line]\n[text]\nb\nok set 2\nkeyed\n2\n[procsub]\nprefix set []\ndigit 127\nnot a name 127\nempty 127\nstar 127\nspace 127\nquoted 127\na{fd}\nnot a target\nreadonly 1 1\nunset 1\nnegative 1\nnot open 0\nno file 1 [none]\nclosed source 1 [none]\non a builtin 1 [none]\n[] set\n[line]\nx\ny\nin\nout\ny\ny\ncommand set\nprefix set\nchild\nback\nwrote\nclosed 1\nten closed 1\nin\nin\n1\n2\n3\n1\n2\n[a]\nmade\n[none]\nstill open 0\nopen\n[set] [none]\nset\n[none]\nset\n[none]\nset\n[none]\n[none]\nx\n[none]\n[none]\n[none]\na\n[none]\nb\n[none]\nc\ngone with it 1\ngone with it 1\nz\ngone with it 1\nw\nclosed in it 1\nv\n[nested 1]\nreplaced 0\n[rc 0]\n[rc 0\nrc 127]\n[rc 0\nrc 0\nrc 127]\n[rc 4\nrc 0\nrc 127]\n[rc 3]\nafter 3\n[rc 0]\nafter 6\n[in 0\nout 0]\n[listed]\n[rc 0]\nstill its own 143\n[kill 1]\ndone\n[rc 0]\n[rc 0]\n[rc 0]\n[rc 0]\n[rc 0\nrc 127]\ndisowned [rc 127]\nnone [rc 127]\na subshell has none 127\nnor one inside it [rc 127]\nnor a stage [rc 127]\nnamed 4\nother 3\nfirst of two 4\nby job 5\npast an unknown 7\npast bad ones 7\nunknown 127\nnot a number 127\nno job 127\ndashes 12\nbare dashes 0\n-p 8 0\n-p named 8 0\n-p plain 9 0\n-p job 9 0\n-np 9 0\n-p none 127 [unset]\n-p bare 0 [unset]\n-f 10\n-fn 10\nbad option 2\nno name 2\nbad name 1\nreadonly 1\nleft 3\n[set] [set]\nx\ntwo 0\n[set]\nx\n[none]\nprog\n[none]\njob\n[none]\nstage\nout\nafter [set]\n[keep]\nwas\nread side 0\nfailed word 1\n[none]\nclosed 1\n[none]\nclosed 1\n[none]\nclosed 1\n127 [none]\nclosed 1\n127 [none]\n[none]\nx\n[set]\nstays 0\n[set]\n[set]\n[none]\nx\n[set]\n[none]\ny\n[set]\n[none]\nz\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\n[set]\n[none]\noff 1\n-q 1\non 0\noff again 1\nshopt -u varredir_close\na\n[set]\nclosed 1\n[set]\nclosed 1\nb\n[set]\nclosed 1\nc\nopen 0\n[none]\nprocsub 0\nprocsub 0\nprocsub 0\nprocsub 127\nnone 127\nown 4\nby job 0\nnamed in a substitution 0\nstill its own 0\ntwo names 1\ntwo names 1\nnot a name 1\nempty 1\n['x y'] ['x y']\nname rejected\nelement rejected\nspaced 0\n1/0+1: division by 0 (error token is \"0+1\")\n1 / 0 : division by 0 (error token is \"0 \")\n1  /  0  : division by 0 (error token is \"0  \")\n1/(0): division by 0 (error token is \"(0)\")\n1/(2-2)+3: division by 0 (error token is \"(2-2)+3\")\n1/-0: division by 0 (error token is \"-0\")\n1/!1: division by 0 (error token is \"!1\")\n1/0/2: division by 0 (error token is \"0/2\")\n1%0%2: division by 0 (error token is \"0%2\")\n1/x+1: division by 0 (error token is \"x+1\")\n1?1/0:2: division by 0 (error token is \"0:2\")\n1/0,2: division by 0 (error token is \"0,2\")\n1/a[0]: division by 0 (error token is \"a[0]\")\n1/a[0]+1: division by 0 (error token is \"a[0]+1\")\n1/0 1: division by 0 (error token is \"0 1\")\n1/0?1:2: division by 0 (error token is \"0?1:2\")\n1/\n0: division by 0 (error token is \"\n0\")\n1/ \n 0: division by 0 (error token is \"\n 0\")\n2 0 1\nx /= 0 : division by 0 (error token is \"0 \")\nlet: x = 1 / 0 : division by 0 (error token is \"0 \")\n((: 1 / 0 : division by 0 (error token is \"0 \")\n((: 1/0  : division by 0 (error token is \"0  \")\n((: i = 1 / 0 : division by 0 (error token is \"0 \")\n((: 1 2 : syntax error in expression (error token is \"2 \")\n((: \n1/0: division by 0 (error token is \"0\")\n((: 1/0\n: division by 0 (error token is \"0\n\")\n1 / 0 : division by 0 (error token is \"0 \")\nx: 1 / 0 : division by 0 (error token is \"0 \")\na[0]: 1/0: division by 0 (error token is \"0\")\n1 / 0 : division by 0 (error token is \"0 \")\n1+ : syntax error: operand expected (error token is \"+ \")\n1 + : syntax error: operand expected (error token is \"+ \")\n1**: syntax error: operand expected (error token is \"**\")\nx+=: syntax error: operand expected (error token is \"+=\")\nx<<=: syntax error: operand expected (error token is \"<<=\")\n1<<: syntax error: operand expected (error token is \"<<\")\n1<=: syntax error: operand expected (error token is \"<=\")\n1&&: syntax error: operand expected (error token is \"&&\")\n1||: syntax error: operand expected (error token is \"||\")\nx= : syntax error: operand expected (error token is \"= \")\n1 == : syntax error: operand expected (error token is \"== \")\n1 ? : expression expected (error token is \"? \")\n1?2: : expression expected (error token is \": \")\n1 ? 2 : `:' expected for conditional expression (error token is \"2 \")\n2 ** -1 : exponent less than 0 (error token is \"1 \")\n- : syntax error: operand expected (error token is \"- \")\n-- : syntax error: operand expected (error token is \"- \")\n1 -- : syntax error: operand expected (error token is \"- \")\n1**2**: syntax error: operand expected (error token is \"**\")\n2#: invalid integer constant (error token is \"2#\")\n16#: invalid integer constant (error token is \"16#\")\n1/0: division by 0 (error token is \"0\")\n12 3\n1+: syntax error: operand expected (error token is \"+\")\n((: 1/0: division by 0 (error token is \"0\")\n1 / 0 : division by 0 (error token is \"0 \")\n3\nx: 1/0: division by 0 (error token is \"0\")\n1/0: division by 0 (error token is \"0\")\n\"1\" : syntax error: operand expected (error token is \"\"1\" \")\nx+y=2: attempted assignment to non-variable (error token is \"=2\")\n-x=2: attempted assignment to non-variable (error token is \"=2\")\n++x++: ++: assignment requires lvalue (error token is \"++\")\n--x++: ++: assignment requires lvalue (error token is \"++\")\n++x--: --: assignment requires lvalue (error token is \"--\")\n++x++y: ++: assignment requires lvalue (error token is \"++y\")\nset -u (( 1\nset -u let 1\nset -u word 1\nset -u for 1\nset -u test 1\nreadonly (( 1\nreadonly let 1\nreadonly word 1\nset -e 1\nerr\nERR (( 1\nerr\nERR let 1\nerr\nERR test 1\nx y\n1\ncaller word 2\n300\nulimit empty 1\nulimit negative 2\nulimit option 2\nulimit pipe 1\nulimit pipe read 0\nexec binary 126\nTerminated sleep\nrc=0\nrc=1\nambiguous 1\nambiguous 127\nambiguous 1\nambiguous 1\nlisted 0\nlisted 0\nnot a pid 1\nno such job\nwaited 127\n[1]+ Running sleep 9 &\n[1]+ Running sleep 9 &\na\n[a]\na\n[a]\na\n[a]\nits own\nits own\n$1\n1\n"
         },
         {
             "id": "bash_parity_condition_list",
@@ -2728,6 +2744,22 @@
             "expect": "match_bash"
         },
         {
+            "id": "bash_parity_brace_words",
+            "name": "A lone { or } as a word matches bash",
+            "category": "grammar",
+            "description": "{ and } as arguments, patterns, values and file names inside groups and functions, and what still ends a group. Any } in a group used to end it.",
+            "script": "Tests/exsh/tests/bash_parity_brace_words.exsh",
+            "expect": "match_bash"
+        },
+        {
+            "id": "bash_parity_loop_braces",
+            "name": "for loops with { ... } match bash",
+            "category": "control",
+            "description": "{ ... } in place of do ... done in both kinds of for, in functions, pipelines, substitutions and with redirections, and where it stays a syntax error.",
+            "script": "Tests/exsh/tests/bash_parity_loop_braces.exsh",
+            "expect": "match_bash"
+        },
+        {
             "id": "bash_parity_loop_conditions",
             "name": "Loop conditions and bodies of one command match bash",
             "category": "control",
@@ -2837,7 +2869,7 @@
             "description": "Each tool smallclue-help lists is found by all three. They asked a shorter list, which lacked mkdir, tar and awk among 46.",
             "script": "Tests/exsh/tests/command_v_applets_ios.exsh",
             "expect": "runtime_ok",
-            "expected_stdout": "mkdir is a smallclue applet\necho is a shell builtin\npwd is a shell builtin\nmkdir\ntar\n1\nf"
+            "expected_stdout": "mkdir is a smallclue applet\necho is a shell builtin\npwd is a shell builtin\nfile\nbuiltin\nbuiltin\nkeyword\nmkdir\ntar\n1\nf"
         },
         {
             "id": "compiler_dump_ios",

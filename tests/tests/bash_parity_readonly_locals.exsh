@@ -36,4 +36,4 @@ list=(x "y z"); readonly list; readonly -a more=(1 2); export out=5; readonly ou
 lists() { local -r mine=in; readonly -p | grep -E ' (mine|top|list|more|out)='; }; lists
 readonly | grep -c ' mine='; readonly -a | grep -E ' (top|list|more)='
 bash_line=$(readonly -p | grep ' list='); (unset -v copy; eval "${bash_line/ list=/ copy=}"; echo "${#copy[@]} ${copy[1]}")
-readonly -z; echo $?
+readonly -z 2> /dev/null; echo $?

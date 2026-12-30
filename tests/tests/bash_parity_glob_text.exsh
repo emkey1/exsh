@@ -1,0 +1,28 @@
+#!/usr/bin/env exsh
+# What a pattern says itself stays in the names it finds. In the apps `./*` lost its `./`, so that
+# `rm ./*` took a file named -rf for its options, and `dd/.*` found dd itself.
+d="${TMPDIR:-/tmp}/exsh_parity_gt.$$"
+mkdir -p "$d/work/dd/s" "$d/work/dd/t" && cd "$d/work" || exit 1
+: > dd/.h; : > dd/f; : > ./-rf; : > dd/s/g; : > 'a[b'; mkdir 'x[y'; : > 'x[y/z'
+
+show() { printf '%s:' "$1"; shift; printf ' [%s]' "${@#$d}"; echo; }
+
+show rel   ./*  ././*  .//*  ./*/  ./.*  ./d?/f
+show up    ../work/*  dd/../*  dd/s/../*
+show dd    dd/*  dd//*  dd/[f]  dd/*/g  .//dd//*
+show dots  dd/.*  .*  */.*  */./f  dd/s/..*
+show abs   "$d"/work/dd/*  "$d"//work/dd/*
+show odd   x\[y/*  'x[y'/*  a\[*  ./x\[*/z
+shopt -u globskipdots
+show off   dd/.*  ./.*  */.*  dd/.*/f
+shopt -s globskipdots nocaseglob
+show nocase  ./D*/F  dd/.H  ./*  DD/.*
+shopt -u nocaseglob; shopt -s dotglob
+show dotglob ./dd/*  dd/*  ./*
+shopt -s extglob
+show extglob ./dd/@(f|g)  dd/.@(.|h)  ./!(x*)
+
+cd "$d" && mkdir keep && : > keep/x && mkdir gone && : > gone/-rf && : > gone/y && mkdir gone/sub
+(cd gone && rm ./* 2> /dev/null; ls)
+
+cd / && rm -r "$d"
