@@ -7,15 +7,15 @@ mkdir -p "$d"
 cd "$d" || exit 1
 
 { for i in 1 2 3 4 5 6; do printf a; sleep 0.4; done; echo; } | { read -t 1 x; echo "a slow line: $? ${x:0:1}"; } > a &
-{ printf abc; sleep 2; } | { read -t 0.8 x; echo "a part: $? <$x>"; } > b &
-{ printf 'a b c'; sleep 2; } | { read -t 0.8 x y; echo "its words: $? <$x> <$y>"; } > c &
-{ printf 'a b c'; sleep 2; } | { read -t 0.8 -a x; echo "an array: $? ${#x[@]}"; } > d &
-{ printf ab; sleep 2; echo cd; } | { read -t 0.8 -n 3 x; echo "-n: $? <$x>"; } > e &
-{ printf ab; sleep 2; echo cd; } | { read -t 0.8 -N 3 x; echo "-N: $? <$x>"; } > f &
-sleep 2 | { x=old; read -t 0.8 x; echo "nothing: $? <$x>"; } > g &
-sleep 2 | { read -t 0.8; echo "REPLY: $? <$REPLY>"; } > h &
-{ sleep 2; echo z; } | { read -t 0 x; echo "-t 0 and nothing yet: $? <$x>"; } > i &
-sleep 2 | { TMOUT=1; read x; echo "TMOUT: $? <$x>"; } > j &
+{ printf abc; sleep 5; } | { read -t 0.8 x; echo "a part: $? <$x>"; } > b &
+{ printf 'a b c'; sleep 5; } | { read -t 0.8 x y; echo "its words: $? <$x> <$y>"; } > c &
+{ printf 'a b c'; sleep 5; } | { read -t 0.8 -a x; echo "an array: $? ${#x[@]}"; } > d &
+{ printf ab; sleep 5; echo cd; } | { read -t 0.8 -n 3 x; echo "-n: $? <$x>"; } > e &
+{ printf ab; sleep 5; echo cd; } | { read -t 0.8 -N 3 x; echo "-N: $? <$x>"; } > f &
+sleep 5 | { x=old; read -t 0.8 x; echo "nothing: $? <$x>"; } > g &
+sleep 5 | { read -t 0.8; echo "REPLY: $? <$REPLY>"; } > h &
+{ sleep 5; echo z; } | { read -t 0 x; echo "-t 0 and nothing yet: $? <$x>"; } > i &
+sleep 5 | { TMOUT=1; read x; echo "TMOUT: $? <$x>"; } > j &
 wait
 cat a b c d e f g h i j
 

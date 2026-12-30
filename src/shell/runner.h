@@ -72,6 +72,7 @@ const char *shellRuntimeGetScriptName(void);
 void *shellRuntimeCallerPutAside(void);
 void shellRuntimeCallerBack(void *saved);
 
+bool shellTextIsFunction(const char *text, const char *name);
 int shellRunSource(const char *source,
                    const char *path,
                    const ShellRunOptions *options,

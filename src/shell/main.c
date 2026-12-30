@@ -34,7 +34,6 @@ void shellHistoryLoadFromFile(void);
 #include "shell/builtins.h"
 #include "vm/vm.h"
 #include "shell/runner.h"
-#include "shell/interactive_width.h"
 #include "core/preproc.h"
 #include "common/cli_help.h"
 #include "core/build_info.h"
@@ -98,6 +97,7 @@ static _Thread_local struct sigaction gInteractiveOldSigtstpAction;
 static _Thread_local volatile sig_atomic_t gInteractiveHasOldSigtstp = 0;
 /* A signal that ends the shell came while it waited at the prompt. */
 static _Thread_local bool gPromptSignalEnded = false;
+static _Thread_local bool gPromptEofTyped = false; /* Ctrl-D, not a terminal that is gone */
 static _Thread_local bool gInteractiveLineDrawn = false;
 /* The line as drawn ended on the last column of a row, so the cursor is already on a new row. */
 static _Thread_local bool gInteractiveLineFilledRow = false;
@@ -484,74 +484,6 @@ static const unsigned char *interactiveSkipAnsiSequence(const unsigned char *p) 
     return p;
 }
 
-static bool interactiveInCodeRanges(uint32_t cp, const InteractiveCodeRange *ranges, size_t count) {
-    size_t lo = 0;
-    size_t hi = count;
-    while (lo < hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        if (cp < ranges[mid].lo) {
-            hi = mid;
-        } else if (cp > ranges[mid].hi) {
-            lo = mid + 1;
-        } else {
-            return true;
-        }
-    }
-    return false;
-}
-
-/* The cells a glyph takes and the bytes it is. The terminal decodes UTF-8 whatever this shell's
- * locale says, and the shell runs in the C locale, where mbrtowc hands back each byte and wcwidth
- * calls it unprintable: the terminal gives the prompt's ⚡ two cells, and it used to count as
- * none. A byte that starts no character is one byte and one cell. */
-static int interactiveGlyphWidth(const char *s, size_t max_len, size_t *out_bytes) {
-    if (out_bytes) {
-        *out_bytes = 1;
-    }
-    if (!s || max_len == 0) {
-        return 0;
-    }
-    const unsigned char *u = (const unsigned char *)s;
-    if (u[0] < 0x80) {
-        return (u[0] >= 0x20 && u[0] < 0x7F) ? 1 : 0;
-    }
-    size_t expected = 0;
-    uint32_t cp = 0;
-    if (u[0] >= 0xC2 && u[0] <= 0xDF) {
-        expected = 2;
-        cp = u[0] & 0x1Fu;
-    } else if (u[0] >= 0xE0 && u[0] <= 0xEF) {
-        expected = 3;
-        cp = u[0] & 0x0Fu;
-    } else if (u[0] >= 0xF0 && u[0] <= 0xF4) {
-        expected = 4;
-        cp = u[0] & 0x07u;
-    }
-    if (expected == 0 || expected > max_len) {
-        return 1;
-    }
-    for (size_t i = 1; i < expected; ++i) {
-        if ((u[i] & 0xC0) != 0x80) {
-            return 1;
-        }
-        cp = (cp << 6) | (u[i] & 0x3Fu);
-    }
-    if (out_bytes) {
-        *out_bytes = expected;
-    }
-    if (cp < 0xA0 ||
-        interactiveInCodeRanges(cp,
-                                kInteractiveZeroWidthRanges,
-                                sizeof(kInteractiveZeroWidthRanges) / sizeof(kInteractiveZeroWidthRanges[0]))) {
-        return 0;
-    }
-    return interactiveInCodeRanges(cp,
-                                   kInteractiveWideRanges,
-                                   sizeof(kInteractiveWideRanges) / sizeof(kInteractiveWideRanges[0]))
-               ? 2
-               : 1;
-}
-
 /* The cursor moves and deletes by the glyph: half a character left behind is a cell the terminal
  * and this count disagree on. Marks that take no cell stay with the glyph they follow. */
 static size_t interactivePrevGlyph(const char *buffer, size_t cursor) {
@@ -561,7 +493,7 @@ static size_t interactivePrevGlyph(const char *buffer, size_t cursor) {
             start--;
         }
         size_t bytes = 1;
-        int width = interactiveGlyphWidth(buffer + start, cursor - start, &bytes);
+        int width = shellGlyphWidth(buffer + start, cursor - start, &bytes);
         if (bytes != cursor - start) {
             return cursor - 1;
         }
@@ -578,10 +510,10 @@ static size_t interactiveNextGlyph(const char *buffer, size_t length, size_t cur
         return length;
     }
     size_t bytes = 1;
-    (void)interactiveGlyphWidth(buffer + cursor, length - cursor, &bytes);
+    (void)shellGlyphWidth(buffer + cursor, length - cursor, &bytes);
     cursor += bytes;
     while (cursor < length && (unsigned char)buffer[cursor] >= 0x80) {
-        if (interactiveGlyphWidth(buffer + cursor, length - cursor, &bytes) > 0) {
+        if (shellGlyphWidth(buffer + cursor, length - cursor, &bytes) > 0) {
             break;
         }
         cursor += bytes;
@@ -620,7 +552,7 @@ static void interactiveComputeDisplayMetrics(const char *prompt,
                 continue;
             }
             size_t bytes = 1;
-            int width = interactiveGlyphWidth(p, strlen(p), &bytes);
+            int width = shellGlyphWidth(p, strlen(p), &bytes);
             interactiveWrapForGlyph(term_width, &row, &col, (size_t)width);
             col += (size_t)width;
             p += bytes;
@@ -635,7 +567,7 @@ static void interactiveComputeDisplayMetrics(const char *prompt,
             size_t bytes = 1;
             int width = 0;
             if (!control) {
-                width = interactiveGlyphWidth(buffer + byte_index, length - byte_index, &bytes);
+                width = shellGlyphWidth(buffer + byte_index, length - byte_index, &bytes);
                 interactiveWrapForGlyph(term_width, &row, &col, (size_t)width);
             }
             if (byte_index <= cursor && cursor < byte_index + bytes && out_cursor_row && out_cursor_col) {
@@ -928,69 +860,9 @@ static char *readLineFd(int fd, ssize_t *out_len, int *out_error) {
     return buffer;
 }
 
-static bool promptBufferEnsureCapacity(char **buffer, size_t *capacity, size_t needed) {
-    if (!buffer || !capacity) {
-        return false;
-    }
-    if (needed <= *capacity) {
-        return true;
-    }
-    size_t new_capacity = *capacity ? *capacity : 64;
-    while (new_capacity < needed) {
-        if (new_capacity > SIZE_MAX / 2) {
-            new_capacity = needed;
-            break;
-        }
-        new_capacity *= 2;
-    }
-    char *new_buffer = (char *)realloc(*buffer, new_capacity);
-    if (!new_buffer) {
-        return false;
-    }
-    *buffer = new_buffer;
-    *capacity = new_capacity;
-    return true;
-}
-
-static bool promptBufferAppendChar(char **buffer,
-                                   size_t *length,
-                                   size_t *capacity,
-                                   char c) {
-    if (!buffer || !length || !capacity) {
-        return false;
-    }
-    size_t needed = (*length) + 2;
-    if (!promptBufferEnsureCapacity(buffer, capacity, needed)) {
-        return false;
-    }
-    (*buffer)[*length] = c;
-    (*length)++;
-    (*buffer)[*length] = '\0';
-    return true;
-}
-
-static bool promptBufferAppendString(char **buffer,
-                                     size_t *length,
-                                     size_t *capacity,
-                                     const char *text) {
-    if (!text) {
-        return true;
-    }
-    size_t text_len = strlen(text);
-    if (text_len == 0) {
-        return true;
-    }
-    size_t needed = (*length) + text_len + 1;
-    if (!promptBufferEnsureCapacity(buffer, capacity, needed)) {
-        return false;
-    }
-    memcpy((*buffer) + *length, text, text_len);
-    *length += text_len;
-    (*buffer)[*length] = '\0';
-    return true;
-}
 
 static bool shellRunStartupFile(const char *rc_path, const ShellRunOptions *base_options, int *out_status);
+static bool shellRunFileFirst(const char *rc_path, const ShellRunOptions *base_options, bool for_script, int *out_status);
 
 static bool shellRunStartupConfig(const ShellRunOptions *base_options, int *out_status) {
     if (out_status) {
@@ -1057,6 +929,68 @@ static bool shellRunStartupConfig(const ShellRunOptions *base_options, int *out_
 
 /* True when the file ended the shell, with *OUT_STATUS. */
 static bool shellRunStartupFile(const char *rc_path, const ShellRunOptions *base_options, int *out_status) {
+    return shellRunFileFirst(rc_path, base_options, false, out_status);
+}
+
+/* $BASH_ENV, before what this shell was started for: it sees the script's own $0 and parameters. As `sh` there is none. */
+static bool exshRunEnvironmentFile(const ShellRunOptions *base_options, int *out_status);
+
+/* The functions that `export -f` in the shell above has put into the environment. */
+static void exshTakeFunctions(const ShellRunOptions *base_options) {
+    char *text = NULL;
+    char *name;
+    /* All of them first: one that is defined is back in the environment. */
+    char **taken = NULL;
+    size_t count = 0;
+    while ((name = shellRuntimeTakeFunction(&text)) != NULL) {
+        char **grown = realloc(taken, (count + 2) * sizeof(*taken));
+        if (!grown) {
+            free(name);
+            free(text);
+            break;
+        }
+        taken = grown;
+        taken[count++] = name;
+        taken[count++] = text;
+        text = NULL;
+    }
+    for (size_t i = 0; i < count; i += 2) {
+        name = taken[i];
+        text = taken[i + 1];
+        ShellRunOptions options = *base_options;
+        options.no_cache = true;
+        options.share_runtime_context = true;
+        options.bundle = NULL;
+        options.bundle_out = NULL;
+        bool ends = false;
+        if (!shellTextIsFunction(text, name)) {
+            fprintf(stderr, "exsh: warning: %s: ignoring function definition attempt\n", name);
+        } else {
+            (void)shellRunSource(text, NULL, &options, &ends);
+        }
+        if (!shellRuntimeExportFunction(name)) {
+            fprintf(stderr, "exsh: error importing function definition for `%s'\n", name);
+        }
+        free(name);
+        free(text);
+    }
+    free(taken);
+    shellRuntimeSetLastStatus(0);
+}
+
+static bool exshRunEnvironmentFile(const ShellRunOptions *base_options, int *out_status) {
+    const char *named = getenv("BASH_ENV");
+    if (!named || !*named || shellRuntimePosixMode()) {
+        return false;
+    }
+    char *file = shellRuntimeExpandText(named);
+    const bool ends = file && *file && shellRunFileFirst(file, base_options, true, out_status);
+    free(file);
+    return ends;
+}
+
+/* A file that is sourced before anything else. `for_script`: the parameters are the script's by now, and stay. */
+static bool shellRunFileFirst(const char *rc_path, const ShellRunOptions *base_options, bool for_script, int *out_status) {
     if (access(rc_path, F_OK) != 0) {
         return false;
     }
@@ -1067,7 +1001,7 @@ static bool shellRunStartupFile(const char *rc_path, const ShellRunOptions *base
         return false;
     }
     shellDropNulls(source, source_length);
-    if (source[0] == '#' && source[1] == '!') {
+    if (!for_script && source[0] == '#' && source[1] == '!') {
         const char *line_end = strchr(source, '\n');
         size_t line_len = line_end ? (size_t)(line_end - source) : strlen(source);
         bool looks_like_exsh = false;
@@ -1105,372 +1039,35 @@ static bool shellRunStartupFile(const char *rc_path, const ShellRunOptions *base
     const char *restore_path = (base_options && base_options->frontend_path)
                                    ? base_options->frontend_path
                                    : NULL;
-    gParamCount = 0;
-    gParamValues = NULL;
-    shellRuntimeSetArg0(rc_path);
-    shellRuntimeSetScriptName(rc_path);
+    if (!for_script) {
+        gParamCount = 0;
+        gParamValues = NULL;
+        shellRuntimeSetArg0(rc_path);
+        shellRuntimeSetScriptName(rc_path);
+    }
     bool exit_requested = false;
     /* It is sourced as far as `return` goes, as ~/.bashrc is. */
     shellRuntimePushScript();
     int status = shellRunSource(source, rc_path, &rc_options, &exit_requested);
     shellRuntimePopScript();
-    shellRuntimeSetScriptName(NULL);
     free(source);
-    shellRuntimeSetArg0(restore_path);
+    if (!for_script) {
+        shellRuntimeSetScriptName(NULL);
+        shellRuntimeSetArg0(restore_path);
+    }
     if (out_status) {
         *out_status = status;
     }
     return exit_requested;
 }
 
-static bool promptBufferAppendTime(char **buffer,
-                                   size_t *length,
-                                   size_t *capacity,
-                                   const char *format) {
-    time_t now = time(NULL);
-    struct tm tm_info;
-    struct tm *tm_ptr = localtime(&now);
-    if (!tm_ptr) {
-        return true;
-    }
-    tm_info = *tm_ptr;
-    char formatted[64];
-    size_t written = strftime(formatted, sizeof(formatted), format, &tm_info);
-    if (written == 0) {
-        return true;
-    }
-    formatted[written] = '\0';
-    return promptBufferAppendString(buffer, length, capacity, formatted);
-}
-
-static bool promptBufferAppendWorkingDir(char **buffer,
-                                         size_t *length,
-                                         size_t *capacity,
-                                         bool basename_only) {
-    char cwd[PATH_MAX];
-#if defined(PSCAL_TARGET_IOS)
-    if (!pscalPathVirtualized_getcwd(cwd, sizeof(cwd))) {
-#else
-    if (!getcwd(cwd, sizeof(cwd))) {
-#endif
-        return true;
-    }
-    char display[PATH_MAX + 2];
-    strncpy(display, cwd, sizeof(display));
-    display[sizeof(display) - 1] = '\0';
-
-    const char *home = getenv("HOME");
-    if (home && *home) {
-        size_t home_len = strlen(home);
-        if (home_len > 0 && strncmp(display, home, home_len) == 0 &&
-            (display[home_len] == '/' || display[home_len] == '\0')) {
-            char replaced[PATH_MAX + 2];
-            replaced[0] = '~';
-            size_t rest_len = strlen(display + home_len);
-            if (rest_len > sizeof(replaced) - 2) {
-                rest_len = sizeof(replaced) - 2;
-            }
-            memcpy(replaced + 1, display + home_len, rest_len + 1);
-            strncpy(display, replaced, sizeof(display));
-            display[sizeof(display) - 1] = '\0';
-        }
-    }
-
-    size_t disp_len = strlen(display);
-    while (disp_len > 1 && display[disp_len - 1] == '/') {
-        display[disp_len - 1] = '\0';
-        disp_len--;
-    }
-
-    const char *segment = display;
-    if (basename_only) {
-        if (strcmp(display, "~") == 0) {
-            segment = "~";
-        } else {
-            char *slash = strrchr(display, '/');
-            if (slash) {
-                if (slash == display) {
-                    if (slash[1] == '\0') {
-                        segment = "/";
-                    } else {
-                        segment = slash + 1;
-                    }
-                } else if (slash[1] != '\0') {
-                    segment = slash + 1;
-                } else {
-                    *slash = '\0';
-                    slash = strrchr(display, '/');
-                    if (!slash) {
-                        segment = display;
-                    } else if (slash[1] != '\0') {
-                        segment = slash + 1;
-                    } else if (slash == display) {
-                        segment = "/";
-                    }
-                }
-            }
-        }
-    }
-
-    return promptBufferAppendString(buffer, length, capacity, segment);
-}
-
-#if defined(PSCAL_TARGET_IOS)
-static int shellLookupUserNameFromContainerPasswd(uid_t uid, char *out, size_t out_len);
-#endif
-
-static char *shellFormatPrompt(const char *input) {
-    if (!input) {
-        return NULL;
-    }
-    char *buffer = NULL;
-    size_t length = 0;
-    size_t capacity = 0;
-
-    for (size_t i = 0; input[i]; ++i) {
-        char c = input[i];
-        if (c != '\\') {
-            if (!promptBufferAppendChar(&buffer, &length, &capacity, c)) {
-                free(buffer);
-                return NULL;
-            }
-            continue;
-        }
-
-        ++i;
-        char next = input[i];
-        if (next == '\0') {
-            if (!promptBufferAppendChar(&buffer, &length, &capacity, '\\')) {
-                free(buffer);
-                return NULL;
-            }
-            break;
-        }
-
-        switch (next) {
-            case '[':
-            case ']':
-                break;
-            case '\\':
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, '\\')) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'a':
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, '\a')) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'e':
-            case 'E':
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, '\033')) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'n':
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, '\n')) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'r':
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, '\r')) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 't':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%H:%M:%S")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'T':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%I:%M:%S")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case '@':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%I:%M%p")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'A':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%H:%M")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'd':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%a %b %d")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'D':
-                if (!promptBufferAppendTime(&buffer, &length, &capacity, "%m/%d/%y")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'w':
-                if (!promptBufferAppendWorkingDir(&buffer, &length, &capacity, false)) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'W':
-                if (!promptBufferAppendWorkingDir(&buffer, &length, &capacity, true)) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case 'u': {
-                const char *user = NULL;
-#if defined(PSCAL_TARGET_IOS)
-                char user_buf[128];
-                if (shellLookupUserNameFromContainerPasswd(getuid(), user_buf, sizeof(user_buf)) == 0 &&
-                    user_buf[0] != '\0') {
-                    user = user_buf;
-                } else if (vprocLookupPasswdName(getuid(), user_buf, sizeof(user_buf)) == 0 &&
-                    user_buf[0] != '\0') {
-                    user = user_buf;
-                }
-#endif
-                if (!user || !*user) {
-                    struct passwd *pw = getpwuid(getuid());
-                    if (pw && pw->pw_name && *pw->pw_name) {
-                        user = pw->pw_name;
-                    }
-                }
-                if (!user || !*user) {
-                    user = getenv("USER");
-                }
-                if (!user || !*user) {
-                    user = getenv("USERNAME");
-                }
-                if (!user || !*user) {
-                    user = getenv("LOGNAME");
-                }
-                if (user && *user) {
-                    if (!promptBufferAppendString(&buffer, &length, &capacity, user)) {
-                        free(buffer);
-                        return NULL;
-                    }
-                }
-                break;
-            }
-            case 'h':
-            case 'H': {
-                char hostname[256];
-                if (gethostname(hostname, sizeof(hostname)) == 0) {
-                    hostname[sizeof(hostname) - 1] = '\0';
-                    if (next == 'h') {
-                        char *dot = strchr(hostname, '.');
-                        if (dot) {
-                            *dot = '\0';
-                        }
-                    }
-                    if (!promptBufferAppendString(&buffer, &length, &capacity, hostname)) {
-                        free(buffer);
-                        return NULL;
-                    }
-                }
-                break;
-            }
-            case 's':
-                if (!promptBufferAppendString(&buffer, &length, &capacity, "exsh")) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            case '$': {
-                char symbol = (geteuid() == 0) ? '#' : '$';
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, symbol)) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            }
-            case '0':
-            case '1':
-            case '2':
-            case '3':
-            case '4':
-            case '5':
-            case '6':
-            case '7': {
-                int value = next - '0';
-                size_t consumed = 0;
-                while (consumed < 2 && input[i + 1] >= '0' && input[i + 1] <= '7') {
-                    value = (value * 8) + (input[i + 1] - '0');
-                    ++i;
-                    ++consumed;
-                }
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, (char)value)) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-            }
-            case 'x':
-            case 'X': {
-                int value = 0;
-                size_t consumed = 0;
-                while (consumed < 2) {
-                    char hex = input[i + 1];
-                    if (!isxdigit((unsigned char)hex)) {
-                        break;
-                    }
-                    value *= 16;
-                    if (hex >= '0' && hex <= '9') {
-                        value += hex - '0';
-                    } else {
-                        value += 10 + (tolower((unsigned char)hex) - 'a');
-                    }
-                    ++i;
-                    ++consumed;
-                }
-                if (consumed == 0) {
-                    if (!promptBufferAppendChar(&buffer, &length, &capacity, next)) {
-                        free(buffer);
-                        return NULL;
-                    }
-                } else {
-                    if (!promptBufferAppendChar(&buffer, &length, &capacity, (char)value)) {
-                        free(buffer);
-                        return NULL;
-                    }
-                }
-                break;
-            }
-            default:
-                if (!promptBufferAppendChar(&buffer, &length, &capacity, next)) {
-                    free(buffer);
-                    return NULL;
-                }
-                break;
-        }
-    }
-
-    if (!buffer) {
-        buffer = strdup("");
-    }
-    return buffer;
-}
-
 /* PS2, shown while a compound command typed over several lines is still open. */
 static char *shellResolveContinuationPrompt(void) {
     const char *env_prompt = getenv("PS2");
-    if (!env_prompt || !*env_prompt) {
+    if (!env_prompt) {
         env_prompt = "> ";
     }
-    char *formatted = shellFormatPrompt(env_prompt);
+    char *formatted = shellRuntimeExpandPrompt(env_prompt);
     if (formatted) {
         return formatted;
     }
@@ -1479,126 +1076,28 @@ static char *shellResolveContinuationPrompt(void) {
 
 static char *shellResolveInteractivePrompt(void) {
     const char *env_prompt = getenv("PS1");
-    if (!env_prompt || !*env_prompt) {
+    if (!env_prompt) {
         env_prompt = "\\e[38;5;39mexsh\\e[0m \\e[1;35m\\W\\e[0m ⚡ ";
     }
-    char *formatted = shellFormatPrompt(env_prompt);
+    char *formatted = shellRuntimeExpandPrompt(env_prompt);
     if (formatted) {
         return formatted;
     }
     return strdup(env_prompt);
 }
 
+/* In the apps no login has set these. Anywhere else they are the environment's, as they are for bash. */
 #if defined(PSCAL_TARGET_IOS)
-static const char *shellResolveEtcFilePath(const char *leaf, char *buf, size_t buf_len) {
-    if (!leaf || !buf || buf_len == 0) {
-        return NULL;
-    }
-    const char *direct = getenv("PSCALI_ETC_ROOT");
-    if (direct && direct[0] == '/' &&
-        snprintf(buf, buf_len, "%s/%s", direct, leaf) < (int)buf_len &&
-        access(buf, R_OK) == 0) {
-        return buf;
-    }
-
-    const char *container = getenv("PSCALI_CONTAINER_ROOT");
-    const char *home = getenv("HOME");
-    const char *roots[][3] = {
-        { container, "Documents/etc", leaf },
-        { container, "etc", leaf },
-        { home, "Documents/etc", leaf },
-        { home, "etc", leaf },
-    };
-    for (size_t i = 0; i < sizeof(roots) / sizeof(roots[0]); ++i) {
-        const char *base = roots[i][0];
-        const char *sub = roots[i][1];
-        if (!base || base[0] != '/') {
-            continue;
-        }
-        if (snprintf(buf, buf_len, "%s/%s/%s", base, sub, leaf) >= (int)buf_len) {
-            continue;
-        }
-        if (access(buf, R_OK) == 0) {
-            return buf;
-        }
-    }
-    return NULL;
-}
-
-static int shellLookupUserNameFromContainerPasswd(uid_t uid, char *out, size_t out_len) {
-    if (!out || out_len == 0) {
-        return -1;
-    }
-    out[0] = '\0';
-
-    char path[PATH_MAX];
-    const char *passwd_path = shellResolveEtcFilePath("passwd", path, sizeof(path));
-    if (!passwd_path) {
-        return -1;
-    }
-    FILE *fp = fopen(passwd_path, "r");
-    if (!fp) {
-        return -1;
-    }
-
-    int found = -1;
-    char *line = NULL;
-    size_t cap = 0;
-    while (getline(&line, &cap, fp) != -1) {
-        if (line[0] == '#' || line[0] == '\n' || line[0] == '\0') {
-            continue;
-        }
-        char *saveptr = NULL;
-        char *tok_name = strtok_r(line, ":\n", &saveptr);
-        (void)strtok_r(NULL, ":\n", &saveptr); /* passwd */
-        char *tok_uid = strtok_r(NULL, ":\n", &saveptr);
-        if (!tok_name || !tok_uid) {
-            continue;
-        }
-        uid_t row_uid = (uid_t)strtoul(tok_uid, NULL, 10);
-        if (row_uid != uid) {
-            continue;
-        }
-        size_t name_len = strlen(tok_name);
-        if (name_len < out_len) {
-            memcpy(out, tok_name, name_len + 1);
-            found = 0;
-            break;
-        }
-    }
-
-    free(line);
-    fclose(fp);
-    return found;
-}
-#endif
-
 static void shellSyncIdentityEnvFromPasswd(void) {
-    uid_t uid = getuid();
-    const char *name = NULL;
-#if defined(PSCAL_TARGET_IOS)
-    char name_buf[128];
-    if (shellLookupUserNameFromContainerPasswd(uid, name_buf, sizeof(name_buf)) == 0 &&
-        name_buf[0] != '\0') {
-        name = name_buf;
-    } else if (vprocLookupPasswdName(uid, name_buf, sizeof(name_buf)) == 0 &&
-        name_buf[0] != '\0') {
-        name = name_buf;
-    }
-#endif
-    if (!name || !*name) {
-        struct passwd *pw = getpwuid(uid);
-        if (pw && pw->pw_name && *pw->pw_name) {
-            name = pw->pw_name;
-        }
-    }
-    if (!name || !*name) {
+    char name[256];
+    if (!shellRuntimeUserName(getuid(), name, sizeof(name))) {
         return;
     }
     setenv("USER", name, 1);
     setenv("LOGNAME", name, 1);
     setenv("USERNAME", name, 1);
 }
+#endif
 
 static void shellWriteStdout(const char *buf, size_t len) {
     if (!buf || len == 0) {
@@ -3652,6 +3151,7 @@ static char *readInteractiveLine(const char *prompt,
 
     bool done = false;
     bool eof_requested = false;
+    gPromptEofTyped = false;
     bool interrupted = false;
 
     shellSetPromptReadActive(true);
@@ -3714,6 +3214,7 @@ static char *readInteractiveLine(const char *prompt,
             alt_dot_active = false;
             alt_dot_offset = 0;
             if (length == 0) {
+                gPromptEofTyped = true;
                 eof_requested = true;
                 break;
             }
@@ -4539,6 +4040,43 @@ static void shellSyncWindowVariables(void) {
 }
 #endif
 
+/* PROMPT_COMMAND, before a prompt. It leaves $? as it was. True when it ended the shell. */
+static bool exshRunPromptCommands(const ShellRunOptions *options, int *last_status) {
+    const int status = shellRuntimeLastStatus();
+    char *command;
+    for (size_t i = 0; (command = shellRuntimePromptCommand(i)) != NULL; ++i) {
+        bool ends = false;
+        if (*command) {
+            const int ended_with = shellRunSource(command, "PROMPT_COMMAND", options, &ends);
+            shellRuntimeProcessPendingSignals();
+            if (shellRuntimeConsumeExitRequested()) {
+                ends = true;
+                *last_status = shellRuntimeLastStatus();
+            } else if (ends) {
+                *last_status = ended_with;
+            }
+            (void)shellRuntimeTakeLineInterrupt();
+        }
+        free(command);
+        if (ends) {
+            return true;
+        }
+        shellRuntimeSetPromptStatus(status);
+    }
+    return false;
+}
+
+/* PS0, between a line and what it does. */
+static void exshShowBeforeCommand(void) {
+    const char *text = getenv("PS0");
+    char *shown = text && *text ? shellRuntimeExpandPrompt(text) : NULL;
+    if (shown) {
+        fputs(shown, stderr);
+        fflush(stderr);
+    }
+    free(shown);
+}
+
 static int runInteractiveSession(const ShellRunOptions *options) {
     ShellRunOptions exec_opts = *options;
     exec_opts.no_cache = 1;
@@ -4555,6 +4093,7 @@ static int runInteractiveSession(const ShellRunOptions *options) {
     }
     shellHistoryConfigurePersistenceFromEnv();
     shellHistoryLoadFromFile();
+    long eofs_ignored = 0;
 
     while (true) {
 #if defined(PSCAL_TARGET_IOS)
@@ -4573,6 +4112,10 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         if (pscalRuntimeStdinIsInteractive()) {
             shellRuntimeJobsBeforePrompt();
         }
+        if (exshRunPromptCommands(&exec_opts, &last_status)) {
+            break;
+        }
+        shellRuntimePromptLineRuns(false);
         char *prompt_storage = shellResolveInteractivePrompt();
         const char *prompt = prompt_storage ? prompt_storage : "exsh$ ";
         char *line = NULL;
@@ -4598,8 +4141,13 @@ static int runInteractiveSession(const ShellRunOptions *options) {
                 tty = false;
             }
             if (!line && interactive_eof) {
-                shellWriteStdoutChar('\n');
                 free(prompt_storage);
+                if (gPromptEofTyped && !gPromptSignalEnded && eofs_ignored < shellRuntimeIgnoredEofs()) {
+                    eofs_ignored++;
+                    fprintf(stderr, "Use \"%s\" to leave the shell.\n", shellRuntimeOptionIsOn("login_shell") ? "logout" : "exit");
+                    continue;
+                }
+                shellWriteStdoutChar('\n');
                 if (gPromptSignalEnded) {
                     last_status = shellRuntimeLastStatus();
                 }
@@ -4633,6 +4181,7 @@ static int runInteractiveSession(const ShellRunOptions *options) {
             fprintf(stderr, "[prompt-loop] line-read bytes=%zd text='%s'\n", read, line ? line : "(null)");
         }
         free(prompt_storage);
+        eofs_ignored = 0;
         bool only_whitespace = true;
         for (ssize_t i = 0; i < read; ++i) {
             if (line[i] != ' ' && line[i] != '\t' && line[i] != '\n' && line[i] != '\r') {
@@ -4729,6 +4278,8 @@ static int runInteractiveSession(const ShellRunOptions *options) {
         /* An interrupt noted while this shell sat at its prompt was never this line's. A Ctrl-C at
          * this prompt is the editor's, which has dealt with it. */
         shellRuntimeForgetInterrupt();
+        shellRuntimePromptLineRuns(true);
+        exshShowBeforeCommand();
         /* A command gets the terminal as it is anywhere else: line mode with echo, ISIG on,
          * Ctrl-D as end of file, and raw mode only if it asks. A tab's terminal turns Ctrl-C
          * and Ctrl-Z into signals to the foreground group itself, as Linux's line discipline
@@ -5265,7 +4816,9 @@ int exsh_main(int argc, char **argv) {
         }
     }
 
+#if defined(PSCAL_TARGET_IOS)
     shellSyncIdentityEnvFromPasswd();
+#endif
     setenv("EXSH_LAST_STATUS", "0", 1);
     unsetenv("BASH"); /* the caller's: this shell names itself */
 #if defined(PSCAL_TARGET_IOS)
@@ -5296,6 +4849,7 @@ int exsh_main(int argc, char **argv) {
 #endif
     }
     shellRuntimeInitExports();
+    shellRuntimeTakeEnvironment(argc > 0 ? argv[0] : "exsh");
     shellRuntimeInitSignals();
     if (how.monitor) {
         (void)shellRuntimeSetOption("monitor", true);
@@ -5307,6 +4861,7 @@ int exsh_main(int argc, char **argv) {
     if (at_terminal) {
         shellRuntimeInitJobControl();
     }
+    exshTakeFunctions(&options);
     int startup_status = EXIT_SUCCESS;
     if (exshRunStartup(&how, interactive, &options, &startup_status)) {
         EXSH_RETURN(vmExitWithCleanup(startup_status));
@@ -5344,6 +4899,10 @@ int exsh_main(int argc, char **argv) {
         }
         shellRuntimeSetArg0(path);
         shellRuntimeSetScriptName(path);
+        if (!bundle_flag && exshRunEnvironmentFile(&options, &startup_status)) {
+            free(src);
+            EXSH_RETURN(vmExitWithCleanup(startup_status));
+        }
         bool exit_requested = false;
         ShellRunOptions script_options = options;
         script_options.exit_on_signal = true;
@@ -5369,6 +4928,10 @@ int exsh_main(int argc, char **argv) {
         if (!shellRuntimeSetParameters(argv + command_param_start, argc - command_param_start)) {
             EXSH_RETURN(EXIT_FAILURE);
         }
+        shellRuntimeSetVariable("BASH_EXECUTION_STRING", command_string);
+        if (exshRunEnvironmentFile(&options, &startup_status)) {
+            EXSH_RETURN(vmExitWithCleanup(startup_status));
+        }
         ShellRunOptions command_options = options;
         command_options.native = native_flag;
         command_options.no_cache = 1;
@@ -5388,6 +4951,9 @@ int exsh_main(int argc, char **argv) {
         EXSH_RETURN(vmExitWithCleanup(status));
     }
 
+    if (exshRunEnvironmentFile(&options, &startup_status)) {
+        EXSH_RETURN(vmExitWithCleanup(startup_status));
+    }
     char *stdin_src = readStreamFd(STDIN_FILENO);
     if (!stdin_src) {
         EXSH_RETURN(EXIT_FAILURE);
@@ -5579,6 +5145,7 @@ static int shellRunSessionArgv(int argc, char **argv) {
 
     if (strcmp(call_name, "exsh") == 0 ||
         strcmp(call_name, "sh") == 0 ||
+        strcmp(call_name, "bash") == 0 ||
         strcmp(call_name, "shell") == 0) {
         return exsh_main(argc, argv);
     }

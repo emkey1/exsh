@@ -676,7 +676,7 @@
             "description": "RANDOM supports seeding and yields 0-32767 values rather than a constant.",
             "script": "Tests/exsh/tests/random_parameter.exsh",
             "expect": "runtime_ok",
-            "expected_stdout": "random:test-start\nrandom:first:16838\nrandom:second:5758\nrandom:reset:16838\nrandom:test-end"
+            "expected_stdout": "random:test-start\nrandom:first:16807\nrandom:second:10791\nrandom:reset:16807\nrandom:test-end"
         },
         {
             "id": "jobs_foreground",

@@ -95,7 +95,8 @@ degrade gracefully.
 sequences are expanded, including time specifiers (`\t`, `\T`, `\@`, `\A`,
 `\d`, `\D`), working-directory markers (`\w`, `\W`), user and host tokens
 (`\u`, `\h`, `\H`), alert/escape characters, and octal/hex escapes. If `PS1`
-is unset, the shell defaults to `exsh$ `.
+is unset, the shell defaults to `exsh$ `. As in bash, `PROMPT_COMMAND` runs before the prompt, `PS0`
+is shown before a command starts, and `PROMPT_DIRTRIM` shortens what `\w` shows.
 
 ### Line editing, search, and completion
 
@@ -121,7 +122,8 @@ History persistence is opt-in. Set `HISTFILE` (for example to
 interactive line. `HISTSIZE` limits the in-memory list, and `HISTFILESIZE`
 prunes the on-disk history to the last N entries (both default to 1000/2000
 when unset). Writes use append mode to avoid clobbering other tabs; trimming
-only rewrites the tail of the file when limits are exceeded.
+only rewrites the tail of the file when limits are exceeded. `HISTCONTROL`, `HISTIGNORE` and
+`HISTTIMEFORMAT` do what they do in bash, and `IGNOREEOF` how often Ctrl-D is only answered.
 
 ## Bytecode caching
 
@@ -181,59 +183,36 @@ own) to get a sensible default environment immediately.
 
 A script for bash 5.2 is meant to run unchanged, with the same output, messages and status. Two
 kinds of tests compare the shells directly: the `bash_parity_*` scripts in `tests/tests`, and the
-600 small ones in `small_scripts.txt` there. Where bash 5.3 does something else, exsh does what
+960 small ones in `small_scripts.txt` there. Where bash 5.3 does something else, exsh does what
 5.2 does. The differences that a script is likely to meet stand here, and `known_differences.txt`
-holds a script for each line of the first three lists, so that they stay true.
+holds a script for most lines of the first three lists, so that they stay true.
 
 ### Missing
 
 A script that uses one of these gets a message.
 
-- `select` is a syntax error, so a script with one doesn't start.
 - `coproc`, `compgen`, `complete`, `compopt`, `fc` and `suspend` are commands that exsh doesn't
   find.
-- `${x@E}`, `${x@P}`, `${x@A}`, `${x@a}`, `${x@K}`, `${x@k}`, `${x~}` and `${x~~}` are bad
-  substitutions, which end a script. `${x@Q}`, `${x@U}`, `${x@u}` and `${x@L}` work.
-- `printf '%(%Y)T'`; `date +%Y` does the same.
-- Options: `cd -@`, `declare -I` and `-c`, `readonly -f`, `hash -p`, `-d` and `-l`, `enable -s`,
-  `-d` and `-f`, `help -m` and patterns for `help`, every option of `dirs`, `pushd` and `popd`,
-  every one of `bind` but `-p`, and `test -R`. `bg` takes one job.
-
-These variables are not set: `BASH_COMMAND`, `BASH_SUBSHELL`, `BASH_ARGV0`,
-`BASH_EXECUTION_STRING`, `BASHOPTS`, `SHELLOPTS`, `SRANDOM`, `DIRSTACK`, `GROUPS`, `HISTCMD`,
-`COMP_WORDBREAKS` and `SHLVL`. `$_` is empty until a command has run.
+- Options: `cd -@`, `enable -d` and `-f`, and every one of `bind` but `-p`.
 
 ### Taken without effect
 
 These give no message. Look here when a script does something else than under bash.
 
-- `declare -n` and `local -n`: the variable holds the other one's name and is not the other one.
-- `export -f`: a bash or exsh that the script starts doesn't have the function. A subshell does.
-- `shopt` knows all of bash's options and keeps them. These do something: `dotglob`, `execfail`,
-  `expand_aliases`, `extglob`, `failglob`, `globskipdots`, `inherit_errexit`, `nocaseglob`,
-  `nocasematch`, `nullglob`, `patsub_replacement`, `shift_verbose`, `varredir_close` and
-  `xpg_echo`. The others don't, `globstar` (`**` is `*`), `lastpipe` and `localvar_inherit` among
-  them.
-- `set -b`, `-k`, `-p`, `-t` and `-v`, `read -e` and `-i`, and what `bind 'set ...'` sets.
-- Variables that bash looks at: `CDPATH`, `GLOBIGNORE`, `BASH_ENV`, `BASH_XTRACEFD` and
-  `BASH_COMPAT`, and at a prompt `PROMPT_COMMAND`, `PS0`, `PROMPT_DIRTRIM`, `HISTCONTROL`,
-  `HISTIGNORE`, `HISTTIMEFORMAT` and `IGNOREEOF`.
+- `shopt` knows all of bash's options and keeps them. These do something: `cdable_vars`, `dotglob`,
+  `execfail`, `expand_aliases`, `extdebug`, `extglob`, `failglob`, `globskipdots`, `globstar`,
+  `inherit_errexit`, `lastpipe`, `localvar_inherit`, `login_shell`, `nocaseglob`, `nocasematch`,
+  `nullglob`, `patsub_replacement`, `promptvars`, `shift_verbose`, `varredir_close` and `xpg_echo`.
+- `set -k`, `-t` and `-v`, and what `bind 'set ...'` sets.
 
 ### Different
 
 - An associative array gives its elements in the order in which they were set. In bash the order
   is its own.
-- A function's text isn't kept. `declare -f` and `type` name a function without it, and `set`
-  leaves functions out.
 - An alias is looked up when its command runs, not when the line is read. So it works on the line
   that defines it, and one that opens a group, as `alias b='{ echo'`, doesn't work.
-- `set -x` shows letters behind a backslash in `PS4`, such as `\w`, as they are, and
-  `export x=1` as one line.
-- A `DEBUG` trap doesn't run for the head of a `for`, nor once more as a function begins under
-  `set -T`, and one that fails doesn't end a script under `set -e`.
+- `set -x` shows `export x=1` as one line.
 - `set -o posix` doesn't end a script when one of the special built-in commands fails.
-- `RANDOM`, `SECONDS`, `EPOCHSECONDS` and `LINENO` stay what they are after `unset`.
-- `<(cmd)` and `>(cmd)` don't set `$!`, so `wait` can't wait for them.
 - A mistake between `[[` and `]]` shows when the command runs, with status 2, and not before the
   script starts.
 - After an assignment to a read-only variable inside a compound command of several lines, what
@@ -244,10 +223,11 @@ These give no message. Look here when a script does something else than under ba
 - `jobs` shows a compound command as it was written, where bash lays it out again, and `jobs -l`
   gives a pipeline one line.
 - A hard limit that `ulimit` sets in `$(...)` sets only the soft one there, since a substitution
-  runs in the shell's own process.
+  runs in the shell's own process. For the same reason `$BASHPID` in a substitution is the shell's,
+  and a signal sent to it is the shell's too.
+- The history file is written as each line is entered, not when the shell ends.
+- The texts of `help` are exsh's own.
 - A script with more than 65,536 different words is refused.
-- Adding elements one by one to an array of thousands is slow: 20,000 times `a+=(x)` can take half
-  a minute. `mapfile`, `read -a` and `a=(...)` fill one of any size at once.
 
 ### In the apps
 
@@ -256,11 +236,10 @@ as a process of its own.
 
 - A command is found by its name alone: `/bin/ls` and `ls` are the same, and `/bin/cd` moves the
   shell. `type ls` says `ls is a smallclue applet`, `type -t ls` says `file`, and `which` gives
-  no paths. There is no command `bash`; `sh` and `exsh` are this shell.
+  no paths. `bash`, `sh` and `exsh` are this shell.
 - `exec -a` and `exec -l` don't change the name that a program sees, and `$0` in `sh -c 'cmd'` is
   `exsh`.
-- On iOS a symbolic link to an absolute path, as `ln -s /a/b c` makes one, leads nowhere. Use a
-  relative one: `ln -s a/b c`.
+- A symbolic link that climbs past `/`, as `../../../../a` can, is made as one to `/a`.
 - A shell that another one kills, or whose tab is closed, ends without its `EXIT` trap. One that
   ends itself, also by `kill $$`, runs it.
 - A tool in the foreground is no child of the shell, so a `CHLD` trap runs only for subshells and

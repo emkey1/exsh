@@ -10,7 +10,7 @@ set -euo pipefail
 # tests/known_differences.txt, where exsh prints something else, unless a test is chosen by name.
 #
 # A whole run, one without arguments, also covers what only shows on a terminal: the line editor, Ctrl-C and
-# Ctrl-Z, and jobs. A test that needs a program this build has not is skipped.
+# Ctrl-Z, jobs, and the history as bash keeps it (tests/terminal_sessions.txt). A test that needs a program this build has not is skipped.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export EXSH_BIN="${EXSH_BIN:-$SCRIPT_DIR/../build/exsh}"
 status=0
@@ -23,5 +23,6 @@ case " $* " in
 esac
 if [ "$#" -eq 0 ]; then
     python3 "$SCRIPT_DIR/exsh_interactive_test_harness.py" --executable "$EXSH_BIN" || status=$?
+    python3 "$SCRIPT_DIR/tools/terminal_sessions.py" "$EXSH_BIN" "$SCRIPT_DIR/tests/terminal_sessions.txt" || status=$?
 fi
 exit "$status"

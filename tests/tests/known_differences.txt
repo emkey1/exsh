@@ -1,13 +1,10 @@
+
 # exsh's own output, where it is not bash's: a script for what "What bash has and exsh doesn't" in
 # docs/exsh_overview.md names. When one fails because exsh has learned the thing, move it to
 # small_scripts.txt, whose output is bash's, and take the line out of the manual.
 
 # Missing
 
-$ select x in a b; do echo $x; done <<< 1
-| s.sh: line 1: syntax error near unexpected token `do'
-| s.sh: line 1: `select x in a b; do echo $x; done <<< 1'
-[2]
 $ coproc cat
 | s.sh: line 1: coproc: command not found
 [127]
@@ -26,125 +23,72 @@ $ PATH=; fc -l
 $ suspend
 | s.sh: line 1: suspend: command not found
 [127]
-$ x='a\tb'; echo "${x@E}"
-| s.sh: line 1: ${x@E}: bad substitution
-[1]
-$ x='\w'; echo "${x@P}"
-| s.sh: line 1: ${x@P}: bad substitution
-[1]
-$ x=5; echo "${x@A}"
-| s.sh: line 1: ${x@A}: bad substitution
-[1]
-$ declare -r x=5; echo "${x@a}"
-| s.sh: line 1: ${x@a}: bad substitution
-[1]
-$ declare -A m=([a]=1); echo "${m[@]@K}"
-| s.sh: line 1: ${m[@]@K}: bad substitution
-[1]
-$ declare -A m=([a]=1); echo "${m[@]@k}"
-| s.sh: line 1: ${m[@]@k}: bad substitution
-[1]
-$ x=abc; echo "${x~}"
-| s.sh: line 1: ${x~}: bad substitution
-[1]
-$ x=abc; echo "${x~~}"
-| s.sh: line 1: ${x~~}: bad substitution
-[1]
-$ printf '%(%Y)T\n' 0
-| s.sh: line 1: printf: `(': invalid format character
-[1]
-$ f() { :; }; readonly -f f
-| s.sh: line 1: readonly: -f: invalid option
-| readonly: usage: readonly [-aA] [name[=value] ...] or readonly -p
-[2]
-$ f() { local -I x; }; x=5; f
-| s.sh: line 1: local: -I: invalid option
-| local: usage: local [option] name[=value] ...
-[2]
-$ declare -c x=abc
-| s.sh: line 1: declare: -c: invalid option
-| declare: usage: declare [-aAfFgilnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]
-[2]
 $ cd -@ .
 | s.sh: line 1: cd: -@: invalid option
 | cd: usage: cd [-L|[-P [-e]]] [dir]
 [2]
-$ test -R r; echo $?
-| s.sh: line 1: test: -R: unary operator expected
-| 2
-$ hash -p /bin/ls dir
-| s.sh: line 1: hash: -p: invalid option
-| hash: usage: hash [-r] [-t] [name ...]
-[2]
-$ hash -d ls
-| s.sh: line 1: hash: -d: invalid option
-| hash: usage: hash [-r] [-t] [name ...]
-[2]
-$ hash -l
-| s.sh: line 1: hash: -l: invalid option
-| hash: usage: hash [-r] [-t] [name ...]
-[2]
-$ enable -s
-| s.sh: line 1: enable: -s: invalid option
-| enable: usage: enable [-a] [-np] [name ...]
-[2]
 $ enable -d x
 | s.sh: line 1: enable: -d: invalid option
-| enable: usage: enable [-a] [-np] [name ...]
+| enable: usage: enable [-a] [-nps] [name ...]
 [2]
 $ enable -f x y
 | s.sh: line 1: enable: -f: invalid option
-| enable: usage: enable [-a] [-np] [name ...]
+| enable: usage: enable [-a] [-nps] [name ...]
 [2]
 $ help -m cd
-| s.sh: line 1: help: -m: invalid option
-| help: usage: help [-dls] [name ...]
-[2]
+| NAME
+|     cd - Change the current directory.
+|
+| SYNOPSIS
+|     cd [-L|[-P [-e]]] [dir]
+|
+| DESCRIPTION
+|     Change the current directory.
+|
+|     Without DIR goes to $HOME, and `cd -` goes back to $OLDPWD. -P takes the
+|     path without its symbolic links, which `set -P` makes the rule. A DIR that
+|     doesn't begin with / or . is looked for in the folders of $CDPATH too.
+|
+| SEE ALSO
+|     exsh(1)
 $ help 'c*'
-| s.sh: line 1: help: no help topics match `c*'; `help -l' lists them
-[1]
-$ dirs -v
-| s.sh: line 1: dirs: unexpected arguments
-[1]
-$ dirs -c
-| s.sh: line 1: dirs: unexpected arguments
-[1]
-$ dirs +0
-| s.sh: line 1: dirs: unexpected arguments
-[1]
-$ pushd -n /
-| s.sh: line 1: pushd: too many arguments
-[1]
-$ popd +0
-| s.sh: line 1: popd: unexpected arguments
-[1]
+| caller - Show where the running function was called.
+| Usage: caller [expr]
+|
+| Prints the line and the file. With a number, prints the line, the function and
+| the file of the call that many levels further out, and fails when there is
+| none.
+|
+| case - Choose commands by patterns.
+| Usage: case WORD in [PATTERN [| PATTERN]...) COMMANDS ;;]... esac
+|
+| The first PATTERN that WORD matches decides. ;& goes on with the commands of
+| the next one, and ;;& looks at the patterns behind it as well.
+|
+| cd - Change the current directory.
+| Usage: cd [-L|[-P [-e]]] [dir]
+|
+| Without DIR goes to $HOME, and `cd -` goes back to $OLDPWD. -P takes the path
+| without its symbolic links, which `set -P` makes the rule. A DIR that doesn't
+| begin with / or . is looked for in the folders of $CDPATH too.
+|
+| command - Run what a function hides, or say what a name is.
+| Usage: command [-pVv] command [arg ...]
+|
+| -v prints what would run, -V says it in words, and -p looks in the standard
+| directories instead of PATH. exsh also has -a: everything of that name.
+|
+| continue - Go on with a loop's next round.
+| Usage: continue [n]
+|
+| With N, of the loop that many levels out.
 $ bind -l
 | s.sh: line 1: bind: unsupported option '-l'
 [1]
-$ echo "[$BASH_COMMAND] [$BASH_SUBSHELL] [$BASH_ARGV0] [$BASH_EXECUTION_STRING] [$SHELLOPTS] [$BASHOPTS]"
-| [] [] [] [] [] []
-$ echo "[$SRANDOM] [${DIRSTACK[*]}] [${GROUPS[*]}] [$HISTCMD] [$COMP_WORDBREAKS] [$SHLVL] [$_]"
-| [] [] [] [] [] [] []
 
 # Taken without effect
-
-$ x=5; declare -n r=x; echo $r; r=6; echo $x
-| x
-| 5
-$ f() { local -n r=$1; r=done; }; y=; f y; echo "[$y]"
-| []
-$ f() { echo in f; }; export -f f; bash -c f 2> /dev/null; echo $?
-| 127
 # not in the apps
-$ shopt -s globstar; mkdir -p a/b; echo **
-| a s.sh
-$ shopt -s lastpipe; echo a | read x; echo "[$x]"
-| []
-$ x=1; shopt -s localvar_inherit; f() { local x; echo "[$x]"; }; f
-| []
-$ shopt -s cdable_vars; d=/; cd d
-| s.sh: line 1: cd: d: No such file or directory
-[1]
+
 $ set -v
 > echo a
 | a
@@ -154,25 +98,10 @@ $ set -t; echo a
 > echo b
 | a
 | b
-# not in the apps
-$ CDPATH=/; cd usr
-| s.sh: line 1: cd: usr: No such file or directory
-[1]
-$ GLOBIGNORE='*.a'; touch x.a x.b; echo x.*
-| x.a x.b
-$ exec 7> trace; BASH_XTRACEFD=7; set -x; echo a 2> /dev/null
-| + echo a
-| a
-$ echo 'echo rc' > rc; export BASH_ENV=./rc; $BASH -c 'echo a'
-| a
 
+# not in the apps
 # Different
 
-$ f() { echo a; }; declare -f f; type f; set | grep -c '^f '
-| f
-| f is a function
-| 0
-[1]
 $ declare -A m; for k in one two three four five; do m[$k]=1; done; echo "${!m[@]}"
 | one two three four five
 $ shopt -s expand_aliases; alias x='echo hi'; x
@@ -183,29 +112,13 @@ $ shopt -s expand_aliases
 | s.sh: line 3: syntax error near unexpected token `}'
 | s.sh: line 3: `b hi; }'
 [2]
-$ PS4='\w '; set -x; true
-| \w true
 $ set -x; export z='a b'
 | + export 'z=a b'
-$ trap 'echo D' DEBUG; for i in 1; do true; done
-| D
-$ set -T; trap 'echo D' DEBUG; f() { true; }; f
-| D
-| D
-$ set -e; trap false DEBUG; echo after
-| after
 $ (x=$(kill $BASHPID); echo after); echo $?
 | 143
 $ set -o posix; readonly r=1; export r=2; echo after
 | s.sh: line 1: r: readonly variable
 | after
-$ unset RANDOM EPOCHSECONDS LINENO; RANDOM=7 EPOCHSECONDS=7 LINENO=7
-> [ "$RANDOM" = 7 ]; echo $?; [ "$EPOCHSECONDS" = 7 ]; echo $?; echo $LINENO
-| 1
-| 1
-| 2
-$ cat <(true) > /dev/null; echo "[$!]"
-| []
 $ echo a; [[ a == ]]; echo $?
 | a
 | s.sh: line 1: syntax error in conditional expression

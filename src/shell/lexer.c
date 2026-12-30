@@ -942,6 +942,7 @@ static ShellTokenType checkReservedWord(const char *lexeme) {
     if (strcmp(lexeme, "else") == 0) return SHELL_TOKEN_ELSE;
     if (strcmp(lexeme, "fi") == 0) return SHELL_TOKEN_FI;
     if (strcmp(lexeme, "for") == 0) return SHELL_TOKEN_FOR;
+    if (strcmp(lexeme, "select") == 0) return SHELL_TOKEN_SELECT;
     if (strcmp(lexeme, "while") == 0) return SHELL_TOKEN_WHILE;
     if (strcmp(lexeme, "until") == 0) return SHELL_TOKEN_UNTIL;
     if (strcmp(lexeme, "do") == 0) return SHELL_TOKEN_DO;
@@ -1295,6 +1296,7 @@ const char *shellTokenTypeName(ShellTokenType type) {
         case SHELL_TOKEN_ELSE: return "ELSE";
         case SHELL_TOKEN_FI: return "FI";
         case SHELL_TOKEN_FOR: return "FOR";
+        case SHELL_TOKEN_SELECT: return "SELECT";
         case SHELL_TOKEN_WHILE: return "WHILE";
         case SHELL_TOKEN_UNTIL: return "UNTIL";
         case SHELL_TOKEN_DO: return "DO";

@@ -585,6 +585,23 @@ static void shellReportSyntaxError(const ShellParser *parser, const char *path) 
     }
 }
 
+/* Whether a text defines that function and does nothing else. */
+bool shellTextIsFunction(const char *text, const char *name) {
+    ShellParser parser;
+    ShellProgram *program = shellParseStringAtLine(text, &parser, 1);
+    bool is_one = program && !parser.had_error && !parser.syntax_error && program->commands.count == 1;
+    shellParserFree(&parser);
+    if (is_one) {
+        const ShellCommand *command = program->commands.items[0];
+        const ShellPipeline *pipeline = command->type == SHELL_COMMAND_PIPELINE ? command->data.pipeline : NULL;
+        const ShellCommand *only = pipeline && pipeline->command_count == 1 ? pipeline->commands[0] : NULL;
+        is_one = only && !command->exec.runs_in_background && only->type == SHELL_COMMAND_FUNCTION &&
+                 strcmp(only->data.function->name, name) == 0;
+    }
+    shellFreeProgram(program);
+    return is_one;
+}
+
 int shellRunSource(const char *source,
                    const char *path,
                    const ShellRunOptions *options,

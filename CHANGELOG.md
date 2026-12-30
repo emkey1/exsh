@@ -6,6 +6,35 @@ only. One entry per release that changes exsh.
 
 ## 2.2.0 (PSCAL V.1R37)
 
+- What bash has and exsh didn't, up to a short list in the
+  [manual](docs/exsh_overview.md#what-bash-has-and-exsh-doesnt):
+  - `select`.
+  - `declare -n` and `local -n`, names that stand for another variable, an array or an element.
+  - `export -f`: the shells that a script starts have the function. `declare -f`, `type` and `set`
+    show a function's text, laid out as bash does.
+  - `${x@E}`, `${x@P}`, `${x@A}`, `${x@a}`, `${x@K}`, `${x@k}`, `${x~}` and `${x~~}`, and
+    `printf '%(%Y-%m-%d)T'`.
+  - `shopt -s globstar`, `lastpipe`, `localvar_inherit`, `cdable_vars` and `extdebug`.
+  - `BASH_COMMAND`, `BASH_SUBSHELL`, `BASH_ARGV0`, `BASH_EXECUTION_STRING`, `BASHOPTS`, `SHELLOPTS`,
+    `SRANDOM`, `DIRSTACK`, `GROUPS`, `HISTCMD`, `COMP_WORDBREAKS`, `SHLVL` and `$_`, and `RANDOM`,
+    `SECONDS` and the like lose their meaning with `unset`.
+  - `CDPATH`, `GLOBIGNORE`, `BASH_ENV`, `BASH_XTRACEFD` and `BASH_COMPAT`, and at a prompt
+    `PROMPT_COMMAND`, `PS0`, `PROMPT_DIRTRIM`, `HISTCONTROL`, `HISTIGNORE`, `HISTTIMEFORMAT` and
+    `IGNOREEOF`.
+  - `pushd`, `popd` and `dirs` with their options, `hash -p`, `-d` and `-l`, `enable -s`, `help -m` and
+    patterns for `help`, `declare -I` and `-c`, `readonly -f`, `read -e` and `-i`, `test -R`, several
+    jobs for `bg`, `set -b` and `-p`.
+  - `<(cmd)` and `>(cmd)` set `$!`, and `wait` waits for them.
+  - A `DEBUG` trap runs for the head of a `for` and as a function begins under `set -T`, and one that
+    fails ends a script under `set -e`. `PS4` is a prompt like the others.
+- Adding elements one by one to an array takes the same time however large it is. 20,000 times
+  `a+=(x)` took half a minute, and takes a twentieth of a second.
+- A function that `export -f` hands on could keep the shell busy for ever as it started, `exit` in a
+  `DEBUG` trap lost the `EXIT` trap, and `USER` was set anew on a Mac and on Linux.
+- iOS and Mac apps: there is a command `bash`. It is this shell, as `sh` is.
+- iOS app: a symbolic link to an absolute path leads there. It led nowhere, and those that exist work after
+  the update.
+- iOS and Mac apps: `ls -l` and `stat` give a symbolic link the length of what it shows.
 - `while ! cmd` and `until ! cmd` do what they say when the command is `[`, `test`, `(( ))`,
   `true`, `false` or `:`. The `!` was ignored, so the loop ran for ever or not at all. A
   function or an alias with one of those names is called in a loop's condition too.

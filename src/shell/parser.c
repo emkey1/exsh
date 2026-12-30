@@ -502,6 +502,7 @@ static void shellParserSynchronize(ShellParser *parser) {
             case SHELL_TOKEN_ELSE:
             case SHELL_TOKEN_FI:
             case SHELL_TOKEN_FOR:
+            case SHELL_TOKEN_SELECT:
             case SHELL_TOKEN_WHILE:
             case SHELL_TOKEN_UNTIL:
             case SHELL_TOKEN_DO:
@@ -937,6 +938,7 @@ static bool tokenStartsCommand(const ShellToken *token) {
         case SHELL_TOKEN_WHILE:
         case SHELL_TOKEN_UNTIL:
         case SHELL_TOKEN_FOR:
+        case SHELL_TOKEN_SELECT:
         case SHELL_TOKEN_CASE:
             return true;
         default:
@@ -1237,6 +1239,7 @@ static ShellCommand *parseCommand(ShellParser *parser) {
         case SHELL_TOKEN_LPAREN:
         case SHELL_TOKEN_IF:
         case SHELL_TOKEN_FOR:
+        case SHELL_TOKEN_SELECT:
         case SHELL_TOKEN_WHILE:
         case SHELL_TOKEN_UNTIL:
         case SHELL_TOKEN_CASE:
@@ -1257,13 +1260,14 @@ static ShellCommand *parseArithmeticCommand(ShellParser *parser) {
     int line = parser->current.line;
     int column = parser->current.column;
 
+    /* The text begins right here, blanks and all: `declare -f` shows it. */
+    const size_t start_pos = parser->lexer.pos;
+    const int start_line = parser->lexer.line;
+    const int start_column = parser->lexer.column;
     parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
     shellParserAdvance(parser);
-
-    size_t start_pos = parser->lexer.pos;
-    if (parser->current.length <= parser->lexer.pos) {
-        start_pos = parser->lexer.pos - parser->current.length;
-    }
+    parser->lexer.line = start_line;
+    parser->lexer.column = start_column;
 
     char *expression = NULL;
     if (!parserExtractArithmeticCommandExpression(parser, start_pos, &expression)) {
@@ -1449,6 +1453,7 @@ static ShellCommand *parseCompoundCommand(ShellParser *parser) {
             command = parseWhileClause(parser, true);
             break;
         case SHELL_TOKEN_FOR:
+        case SHELL_TOKEN_SELECT:
             command = parseForClause(parser);
             break;
         case SHELL_TOKEN_CASE:
@@ -1577,6 +1582,7 @@ static ShellCommand *parseConditionList(ShellParser *parser, ShellTokenType term
     }
     ShellCommand *group = shellCreateBraceGroupCommand(list);
     if (group) {
+        group->data.brace_group.is_condition = true;
         group->line = line;
         group->column = column;
     }
@@ -1726,12 +1732,13 @@ static ShellCommand *parseCStyleForClause(ShellParser *parser, int line, int col
 }
 
 static ShellCommand *parseForClause(ShellParser *parser) {
+    const bool is_select = parser->current.type == SHELL_TOKEN_SELECT;
     int line = parser->current.line;
     int column = parser->current.column;
     parserScheduleRuleMask(parser, RULE_MASK_COMMAND_START);
     shellParserAdvance(parser);
 
-    if (parser->current.type == SHELL_TOKEN_DLPAREN) {
+    if (parser->current.type == SHELL_TOKEN_DLPAREN && !is_select) {
         return parseCStyleForClause(parser, line, column);
     }
 
@@ -1803,6 +1810,7 @@ static ShellCommand *parseForClause(ShellParser *parser) {
         shellFreeWord(name_word);
         return NULL;
     }
+    loop->is_select = is_select;
     ShellCommand *command = shellCreateLoopCommand(loop);
     if (command) {
         command->line = line;
@@ -2074,11 +2082,14 @@ static ShellWord *parseWordToken(ShellParser *parser) {
         continuation_mask = RULE_MASK_CASE_PATTERN;
     }
     parserScheduleRuleMask(parser, continuation_mask);
+    char *written = strndup(parser->lexer.src + parser->lexer.token_start, parser->lexer.pos - parser->lexer.token_start);
     shellParserAdvance(parser);
     ShellWord *word = shellCreateWord(token.lexeme ? token.lexeme : "", token.single_quoted, token.double_quoted,
                                       token.contains_parameter_expansion, token.contains_arithmetic_expansion,
                                       token.line, token.column);
     if (word) {
+        word->written = written;
+        written = NULL;
         if (token.type == SHELL_TOKEN_ASSIGNMENT_WORD) {
             word->is_assignment = true;
         }
@@ -2089,6 +2100,7 @@ static ShellWord *parseWordToken(ShellParser *parser) {
             shellWordAddExpansion(word, token.lexeme + 1);
         }
     }
+    free(written);
     return word;
 }
 
@@ -2164,6 +2176,9 @@ static ShellRedirection *parseRedirection(ShellParser *parser, bool *strip_tabs_
     ShellRedirection *redir = shellCreateRedirection(type, io_number_text, target, number_token.line,
                                                     number_token.column);
     free(io_number_copy);
+    if (redir) {
+        redir->strips_tabs = strip_tabs;
+    }
     if (redir && (type == SHELL_REDIRECT_DUP_INPUT || type == SHELL_REDIRECT_DUP_OUTPUT)) {
         char *dup_copy = parserCopyWordWithoutMarkers(target);
         const char *text = dup_copy ? dup_copy : (target && target->text ? target->text : "");

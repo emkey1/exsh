@@ -88,6 +88,7 @@ set(EXSH_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/ast.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/semantics.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/codegen.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/printer.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/builtins.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/runner.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/shell/opt.c

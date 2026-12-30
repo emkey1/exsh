@@ -335,6 +335,7 @@ void shellFreeWord(ShellWord *word) {
         return;
     }
     free(word->text);
+    free(word->written);
     shellStringArrayFree(&word->expansions);
     shellCommandSubstitutionArrayFree(&word->command_substitutions);
     free(word);

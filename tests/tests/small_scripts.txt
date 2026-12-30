@@ -4022,3 +4022,2366 @@ $ for SECONDS in 100; do [ $SECONDS -ge 100 ] && echo big; done; for a[1] in x; 
 $ for 1x in a; do echo $1x; done; echo $?
 | s.sh: line 1: `1x': not a valid identifier
 | 1
+
+# What used to be different
+
+$ select x in a b; do echo $x; done <<< 1
+| 1) a
+| 2) b
+| #? a
+| #? 
+[1]
+$ x='a\tb'; echo "${x@E}"
+| a	b
+# not in the apps
+$ x='\w'; echo "${x@P}"
+| ~
+$ x=5; echo "${x@A}"
+| x='5'
+$ declare -r x=5; echo "${x@a}"
+| r
+$ declare -A m=([a]=1); echo "${m[@]@K}"
+| a "1" 
+$ declare -A m=([a]=1); echo "${m[@]@k}"
+| a 1
+$ x=abc; echo "${x~}"
+| Abc
+$ x=abc; echo "${x~~}"
+| ABC
+$ printf '%(%Y)T\n' 0
+| 1970
+$ f() { :; }; readonly -f f
+$ f() { local -I x; }; x=5; f
+$ declare -c x=abc
+$ test -R r; echo $?
+| 1
+$ hash -p /bin/ls dir
+$ hash -d ls
+$ hash -l
+$ enable -s
+| enable .
+| enable :
+| enable break
+| enable continue
+| enable eval
+| enable exec
+| enable exit
+| enable export
+| enable readonly
+| enable return
+| enable set
+| enable shift
+| enable source
+| enable times
+| enable trap
+| enable unset
+# not in the apps
+$ dirs -v
+|  0  ~
+# not in the apps
+$ dirs -c
+# not in the apps
+$ dirs +0
+| ~
+# not in the apps
+$ pushd -n /
+| ~ /
+$ popd +0
+| s.sh: line 1: popd: directory stack empty
+[1]
+$ echo "[$BASH_COMMAND] [$BASH_SUBSHELL] [$BASH_ARGV0] [$BASH_EXECUTION_STRING] [$SHELLOPTS] [$BASHOPTS]"
+| [echo "[$BASH_COMMAND] [$BASH_SUBSHELL] [$BASH_ARGV0] [$BASH_EXECUTION_STRING] [$SHELLOPTS] [$BASHOPTS]"] [0] [s.sh] [] [braceexpand:hashall:interactive-comments] [checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath]
+$ x=5; declare -n r=x; echo $r; r=6; echo $x
+| 5
+| 6
+$ f() { local -n r=$1; r=done; }; y=; f y; echo "[$y]"
+| [done]
+$ f() { echo in f; }; export -f f; "$BASH" -c f 2> /dev/null; echo $?
+| in f
+| 0
+$ mkdir n; cd n; shopt -s globstar; mkdir -p a/b; echo **
+| a a/b
+$ shopt -s lastpipe; echo a | read x; echo "[$x]"
+| [a]
+$ x=1; shopt -s localvar_inherit; f() { local x; echo "[$x]"; }; f
+| [1]
+$ shopt -s cdable_vars; d=/; cd d
+| /
+$ CDPATH=/; cd usr
+| /usr
+$ GLOBIGNORE='*.a'; touch x.a x.b; echo x.*
+| x.b
+$ exec 7> trace; BASH_XTRACEFD=7; set -x; echo a 2> /dev/null
+| a
+$ echo 'echo rc' > rc; export BASH_ENV=./rc; $BASH -c 'echo a'
+| rc
+| a
+$ f() { echo a; }; declare -f f; type f; set | grep -c '^f '
+| f () 
+| { 
+|     echo a
+| }
+| f is a function
+| f () 
+| { 
+|     echo a
+| }
+| 1
+# not in the apps
+$ PS4='\w '; set -x; true
+| ~ true
+$ trap 'echo D' DEBUG; for i in 1; do true; done
+| D
+| D
+$ set -T; trap 'echo D' DEBUG; f() { true; }; f
+| D
+| D
+| D
+$ set -e; trap false DEBUG; echo after
+[1]
+$ unset RANDOM EPOCHSECONDS LINENO; RANDOM=7 EPOCHSECONDS=7 LINENO=7
+> [ "$RANDOM" = 7 ]; echo $?; [ "$EPOCHSECONDS" = 7 ]; echo $?; echo $LINENO
+| 0
+| 0
+| 7
+
+# Name references: declare -n, local -n
+
+$ x=5; declare -n r=x; echo $r; r=6; echo $x; declare -p r x
+| 5
+| 6
+| declare -n r="x"
+| declare -- x="6"
+
+$ a=(1 2 3); declare -n r=a; echo ${r[1]} ${#r[@]} ${!r[@]} ${r[@]:1}; r+=(4); r[0]=z; declare -p a
+| 2 3 0 1 2 2 3
+| declare -a a=([0]="z" [1]="2" [2]="3" [3]="4")
+
+$ declare -A m=([k]=v); declare -n r=m; r[n]=w; echo ${r[k]} ${r[n]}; for k in "${!r[@]}"; do echo $k; done | sort
+| v w
+| k
+| n
+
+$ declare -n r; r=x; x=1; echo $r ${!r}; r=2; echo $x
+| 1 x
+| 2
+
+$ declare -n r=x; echo ${!r}; echo "[${r-unset}]"; r=1; unset r; echo "[${x-gone}]"; declare -p r
+| x
+| [unset]
+| [gone]
+| declare -n r="x"
+
+$ declare -n r=x; x=1; unset -n r; echo $x; r=5; echo $x $r
+| 1
+| 1 5
+
+$ a=(1 2 3); declare -n r='a[1]'; echo $r; r=9; echo ${a[@]}; unset r; echo ${a[@]}
+| 2
+| 1 9 3
+| 1 3
+
+$ declare -n r=1x; echo $?
+| s.sh: line 1: declare: `1x': invalid variable name for name reference
+| 1
+
+$ declare -n r=r; echo $?; echo "[$r]"
+| s.sh: line 1: declare: r: nameref variable self references not allowed
+| 1
+| []
+
+$ declare -n a=b; declare -n b=c; c=7; echo $a ${!a} ${!b}; a=8; echo $c
+| 7 c c
+| 8
+
+$ declare -n a=b; declare -n b=a; echo "[$a]"; echo $?; a=1; echo $?
+| s.sh: line 1: warning: a: circular name reference
+| []
+| 0
+| s.sh: line 1: warning: a: circular name reference
+[1]
+
+$ f() { local -n r=$1; local v=in; r=out; echo $v; }; v=g; f v; echo $v
+| out
+| g
+
+$ x=1; declare -n r=x; r+=5; echo $x; (( r++ )); echo $x; echo $((r+1)); let r=3; echo $x
+| 15
+| 16
+| 17
+| 3
+
+$ x=1; declare -n r=x; read r <<< hi; echo $x; printf -v r %d 5; echo $x; mapfile -t r <<< q; declare -p x
+| hi
+| 5
+| declare -a x=([0]="q")
+
+$ x=1; declare -n r=x; [[ -R r ]]; echo $?; [ -R x ]; echo $?; test -R r; echo $?; [[ -v r ]]; echo $?; unset x; [[ -v r ]]; echo $?
+| 0
+| 1
+| 0
+| 0
+| 1
+
+$ x=1 y=2; declare -n r; for r in x y; do echo $r; r=z; done; echo $x $y
+| 1
+| 2
+| z z
+
+$ x=1; declare -n r=x; for r in 1x; do echo in; done; echo $?
+| s.sh: line 1: `1x': not a valid identifier
+| 1
+
+$ x=abc; declare -n r=x; echo ${#r} ${r^^} ${r/b/X} ${r:1} ${r:-no}
+| 3 ABC aXc bc abc
+
+$ declare -n r=x; echo ${r:=new}; echo $x
+| new
+| new
+
+$ x=1; declare -n r=x; declare +n r; echo $r; r=2; echo $x
+| x
+| 1
+
+$ x=1; declare -n r=x; readonly r; x=2; echo $?; declare -p r x
+| s.sh: line 1: x: readonly variable
+[1]
+
+$ x=1; declare -n r=x; export r; env | grep '^[xr]='; declare -p r x
+| x=1
+| declare -n r="x"
+| declare -x x="1"
+
+$ x=1; declare -n r=x; declare -i r; r=2+3; echo $x; declare -p x
+| 5
+| declare -i x="5"
+
+$ f() { local -n r=v; local r2; r=5; }; f; echo $v
+| 5
+
+$ f() { local r=5; echo $r; }; x=1; declare -n r=x; f; echo $x $r
+| 5
+| 1 1
+
+$ f() { declare -n r=$1; r=(a b c); }; f arr; echo ${#arr[@]} ${arr[1]}
+| 3 b
+
+$ f() { local -n out=$1; out[$2]=$3; }; declare -A m; f m 'a b' c; declare -p m
+| declare -A m=(["a b"]="c" )
+
+$ declare -n r=x; declare -n; declare -np
+| declare -n r="x"
+| declare -n r="x"
+
+$ x=5; declare -n x; declare -p x
+| s.sh: line 1: declare: `5': invalid variable name for name reference
+| declare -- x="5"
+
+$ x=foo foo=bar; declare -n x; echo $x; declare -p x
+| bar
+| declare -n x="foo"
+
+$ x=1; declare -n r=x; (r=2; echo $x); echo $x; r=3 | cat; echo $x
+| 2
+| 1
+| 1
+
+$ x=1; declare -n r=x; r=5 env | grep '^[xr]='; echo $x
+| x=5
+| 1
+
+$ f() { local -n p=$1; g p; }; g() { local -n q=$1; q=deep; }; f z; echo "[$z]"
+| [deep]
+
+$ declare -n r=x; r=; echo "[${x-unset}]"
+| []
+
+$ declare -n r=; echo $?
+| s.sh: line 1: declare: `': not a valid identifier
+| 1
+
+$ declare -n r; echo "[$r]"; r='a b'; echo $?; declare -p r
+| []
+| s.sh: line 1: `a b': not a valid identifier
+[1]
+
+$ declare -n r; r=5; echo $?
+| s.sh: line 1: `5': not a valid identifier
+[1]
+
+$ declare -an r; echo $?
+| 0
+
+$ a=(x y); declare -n a; echo $?
+| s.sh: line 1: declare: a: reference variable cannot be an array
+| 1
+
+$ declare -n r='a[@]'; a=(1 2); echo $r; echo "${r}"
+| 1 2
+| 1 2
+
+$ declare -n r=x; x=(a b); echo ${r[@]} "${r[*]}" $r; unset 'r[0]'; declare -p x
+| a b a b a
+| declare -a x=([1]="b")
+
+$ local -n r=x; echo $?
+| s.sh: line 1: local: can only be used in a function
+| 1
+
+$ f() { local -n r; r=x; r=5; }; f; echo $x
+| 5
+
+$ declare -n r=x; x=1; set | grep '^[rx]='
+| r=x
+| x=1
+
+$ declare -n r=x; getopts ab r -a; echo $x $r
+| a a
+
+$ x=1; declare -n r=x; typeset -p r; declare -n r=y; y=2; echo $r $x; declare -p r
+| declare -n r="x"
+| 2 1
+| declare -n r="y"
+
+$ declare -n r=x; declare r=5; echo $x; declare -p r x
+| 5
+| declare -n r="x"
+| declare -- x="5"
+
+$ set -u; declare -n r=x; echo $r; echo after
+| s.sh: line 1: r: unbound variable
+[1]
+
+$ declare -rn r=x; r=5; echo $x; r=6; declare -n r=y; echo $?; unset -n r; echo $?
+| 5
+| s.sh: line 1: declare: r: readonly variable
+| 1
+| s.sh: line 1: unset: r: cannot unset: readonly variable
+| 1
+
+$ unset -n nosuch; echo $?
+| 0
+
+$ x=1; declare -n r=x; echo ${r@Q} ${r@A} ${r@a} "${!r@}"
+| '1' x='1' r
+
+# ${x@...} and ${x~}
+
+$ x=5; echo "${x@A}"; declare -i x; echo "${x@A} ${x@a}"
+| x='5'
+| declare -i x='5' i
+
+$ x='a b'\''c'; echo "${x@A}" "${x@Q}" "${x@K}" "${x@k}"
+| x='a b'\''c' 'a b'\''c' 'a b'\''c' 'a b'\''c'
+
+$ declare -r x=5; echo "${x@a}" "${x@A}"
+| r declare -r x='5'
+
+$ export x=5; echo "${x@a}"
+| x
+
+$ declare -lx x=ABC; echo "${x@a} ${x@A}"
+| xl declare -xl x='abc'
+
+$ declare -A m=([a]=1); echo "${m[@]@K}"; echo "${m[@]@k}"; echo "${m[@]@A}"; echo "${m@A}" "${m@a}" "${m[a]@A}" "${m[@]@a}"
+| a "1" 
+| a 1
+| declare -A m=([a]="1" )
+| declare -A m A declare -A m='1' A
+
+$ a=(x 'y z' "q'r"); echo "${a[@]@K}"; echo "${a[*]@K}"; printf '<%s>' "${a[@]@k}"; echo; echo "${a[@]@A}"; echo "${a[@]@Q}"; echo "${a[@]@a}"
+| 0 "x" 1 "y z" 2 "q'r"
+| 0 "x" 1 "y z" 2 "q'r"
+| <0><x><1><y z><2><q'r>
+| declare -a a=([0]="x" [1]="y z" [2]="q'r")
+| 'x' 'y z' 'q'\''r'
+| a a a
+
+$ a=(x 'y z'); printf '<%s>' "${a[@]@K}" "${a[*]@k}"; echo; echo ${a[@]@K}; printf '<%s>' ${a[@]@k}; echo
+| <0 "x" 1 "y z"><0 x 1 y z>
+| 0 "x" 1 "y z"
+| <0><x><1><y><z>
+
+$ a=(x y); echo "${a@Q}" "${a@A}" "${a@a}" "${a@K}" "${a@k}" "${a[1]@K}" "${a[1]@k}" "${a[1]@A}" "${a[1]@a}"
+| 'x' declare -a a='x' a 'x' 'x' 'y' 'y' declare -a a='y' a
+
+$ echo "[${u@A}]" "[${u@a}]" "[${u@Q}]" "[${u@E}]" "[${u@K}]" "[${u@k}]" "[${u@P}]"
+| [] [] [] [] [] [] []
+
+$ declare u; echo "[${u@A}]" "[${u@a}]"; declare -i v; echo "[${v@A}]" "[${v@a}]"; declare -a w; echo "[${w@A}]" "[${w@a}]" "[${w[@]@A}]"
+| [] []
+| [declare -i v] [i]
+| [declare -a w] [a] [declare -a w]
+
+$ x=; echo "[${x@A}]" "[${x@Q}]" "[${x@K}]" "[${x@a}]"
+| [x=''] [''] [''] []
+
+$ set -- a 'b c'; echo "${@@A}"; echo "${*@A}"; echo "${@@Q}"; echo "${1@A}"; echo "${@@K}"; echo "${@@k}"; echo "[${@@a}]" "${2@Q}"
+| set -- 'a' 'b c'
+| set -- 'a' 'b c'
+| 'a' 'b c'
+|
+| 'a' 'b c'
+| 'a' 'b c'
+| [ ] 'b c'
+
+$ set -- 'a\tb' 'c\nd'; echo "${@@E}"; set -- 'a\\b' 'c\nd'; echo "${@@P}"
+| a	b c
+| d
+| a\b c
+| d
+
+$ x=abc; echo "${x~}" "${x~~}"; x=ABC; echo "${x~}" "${x~~}" "${x~~B}" "${x~[A-C]}"; a=(ab CD); echo "${a[@]~}" "${a[@]~~}"
+| Abc ABC
+| aBC abc AbC aBC
+| Ab cD AB cd
+
+$ x=éa; echo "${x~}" "${x~~}"
+| Éa ÉA
+
+$ x=abc; echo "${x@Z}"
+| s.sh: line 1: ${x@Z}: bad substitution
+[1]
+
+$ x=abc; echo "${x@}"
+| s.sh: line 1: ${x@}: bad substitution
+[1]
+
+$ x=abc; echo "${x@QQ}"
+| s.sh: line 1: ${x@QQ}: bad substitution
+[1]
+
+$ x='$(echo hi) `echo ho` $HOME'; r="${x@P}"; echo "${r/$HOME/H}"
+| hi ho H
+
+$ declare -i -a n=(1 2); echo "${n[@]@A}" "${n@a}"
+| declare -ai n=([0]="1" [1]="2") ai
+
+$ f() { local x=1; echo "${x@A}" "${x@a}"; }; f
+| x='1' 
+
+$ declare -A m; m['a b']="c d"; echo "${m[@]@K}"; for i in "${m[@]@k}"; do echo "<$i>"; done
+| "a b" "c d" 
+| <a b>
+| <c d>
+
+$ x=$'a\nb'; echo "${x@A}" "${x@Q}" "${x@K}"; a=($'a\nb' c); echo "${a[@]@K}" "${a[@]@A}"
+| x=$'a\nb' $'a\nb' $'a\nb'
+| 0 $'a\nb' 1 "c" declare -a a=([0]=$'a\nb' [1]="c")
+
+$ echo "${PATH@a}" "${RANDOM@a}" "${UID@a}" "${BASH_VERSINFO@a}" "${PPID@A}" | sed 's/[0-9][0-9]*/N/'
+| x i ir ar declare -ir PPID='N'
+
+$ x=1; echo "${!x@a}"; y=x; echo "${!y@A}" "${!y@Q}"
+|
+| x='1' '1'
+
+$ set -u; echo "${nn@Q}"; echo after
+| s.sh: line 1: nn: unbound variable
+[1]
+
+$ set -u; echo "${nn@a}"; echo after
+| s.sh: line 1: nn: unbound variable
+[1]
+
+# select
+
+$ select x in a b c; do echo "[$x] [$REPLY]"; done <<< 2
+| 1) a
+| 2) b
+| 3) c
+| #? [b] [2]
+| #? 
+[1]
+
+$ select x in a b c; do echo "[$x] [$REPLY]"; break; done <<< $'\n3\n'
+| 1) a
+| 2) b
+| 3) c
+| #? 1) a
+| 2) b
+| 3) c
+| #? [c] [3]
+
+$ select x in a b c; do echo "[$x] [$REPLY]"; done <<< $'9\nzz\n 2 \n-1\n0\n02\n+1'
+| 1) a
+| 2) b
+| 3) c
+| #? [] [9]
+| #? [] [zz]
+| #? [b] [ 2 ]
+| #? [] [-1]
+| #? [] [0]
+| #? [b] [02]
+| #? [a] [+1]
+| #? 
+[1]
+
+$ PS3='pick> '; select x in a b c; do echo "$x"; break; done <<< 1; echo $? $x
+| 1) a
+| 2) b
+| 3) c
+| pick> a
+| 0 a
+
+$ COLUMNS=40; select x in $(seq 30); do echo $x; break; done <<< 17
+| 1) 1	 7) 7	13) 13	19) 19	25) 25
+| 2) 2	 8) 8	14) 14	20) 20	26) 26
+| 3) 3	 9) 9	15) 15	21) 21	27) 27
+| 4) 4	10) 10	16) 16	22) 22	28) 28
+| 5) 5	11) 11	17) 17	23) 23	29) 29
+| 6) 6	12) 12	18) 18	24) 24	30) 30
+| #? 17
+
+$ COLUMNS=20; select x in alpha beta gamma delta epsilon; do echo $x; break; done <<< 5
+| 1) alpha
+| 2) beta
+| 3) gamma
+| 4) delta
+| 5) epsilon
+| #? epsilon
+
+$ COLUMNS=80; select x in $(seq 101 145); do echo $x; break; done <<< 45
+| 1) 101	  7) 107  13) 113  19) 119  25) 125  31) 131  37) 137  43) 143
+| 2) 102	  8) 108  14) 114  20) 120  26) 126  32) 132  38) 138  44) 144
+| 3) 103	  9) 109  15) 115  21) 121  27) 127  33) 133  39) 139  45) 145
+| 4) 104	 10) 110  16) 116  22) 122  28) 128  34) 134  40) 140
+| 5) 105	 11) 111  17) 117  23) 123  29) 129  35) 135  41) 141
+| 6) 106	 12) 112  18) 118  24) 124  30) 130  36) 136  42) 142
+| #? 145
+
+$ set -- p q; select x; do echo $x; break; done <<< 2
+| 1) p
+| 2) q
+| #? q
+
+$ f() { select x do echo $x; break; done; }; f u v <<< 1
+| 1) u
+| 2) v
+| #? u
+
+$ select x in; do echo no; done; echo $?
+| 0
+
+$ select x in a; do echo hi; false; done <<< 1; echo $?
+| 1) a
+| #? hi
+| #? 
+| 1
+
+$ select x in a; do echo hi; done < /dev/null; echo "$? [$REPLY]"
+| 1) a
+| #? 
+| 1 []
+
+$ select x in a b { echo $x; break; } <<< 1
+| s.sh: line 1: syntax error near unexpected token `break'
+| s.sh: line 1: `select x in a b { echo $x; break; } <<< 1'
+[2]
+
+$ select x in a b; { echo $x; break; } <<< 1
+| 1) a
+| 2) b
+| #? a
+
+$ select 1x in a b; do :; done <<< 1; echo $?
+| s.sh: line 1: `1x': not a valid identifier
+| 1
+
+$ readonly x; select x in a b; do echo in; done <<< 1; echo $?
+| 1) a
+| 2) b
+| #? s.sh: line 1: x: readonly variable
+| 1
+
+$ select x in "a b" 'c'; do echo "$x"; continue; done <<< $'1\n2'
+| 1) a b
+| 2) c
+| #? a b
+| #? c
+| #? 
+[1]
+
+$ select x in a b; do select y in c d; do echo $x$y; break 2; done; done <<< $'1\n2'
+| 1) a
+| 2) b
+| #? 1) c
+| 2) d
+| #? ad
+
+$ select x in a b; do echo $x; done <<< $'1\n\n2' 2>&1 | sed 's/$/|/'
+| 1) a|
+| 2) b|
+| #? a|
+| #? 1) a|
+| 2) b|
+| #? b|
+| #? |
+
+$ echo select; select=3; echo $select; type select; set -x; select x in a b; do echo $x; break; done <<< 1
+| select
+| 3
+| select is a shell keyword
+| + select x in a b
+| 1) a
+| 2) b
+| #? + echo a
+| a
+| + break
+
+$ set -e; select x in a; do echo hi; done < /dev/null; echo not
+| 1) a
+| #? 
+| not
+
+$ select x in é日本 b c d e f; do echo $x; break; done <<< 1
+| 1) é日本
+| 2) b
+| 3) c
+| 4) d
+| 5) e
+| 6) f
+| #? é日本
+
+$ COLUMNS=30; LC_ALL=C.UTF-8; select x in é日本 bb ccc d e f g h; do echo $x; break; done <<< 1
+| 1) é日本  4) d	    7) g
+| 2) bb	  5) e	    8) h
+| 3) ccc	  6) f
+| #? é日本
+
+$ COLUMNS=0; select x in $(seq 12); do echo $x; break; done <<< 1
+| 1) 1	 3) 3	 5) 5	 7) 7	 9) 9	11) 11
+| 2) 2	 4) 4	 6) 6	 8) 8	10) 10	12) 12
+| #? 1
+
+$ select x in a b; do unset x; break; done <<< 'a b '; echo "[$REPLY]"
+| 1) a
+| 2) b
+| #? [a b ]
+
+$ select x in a b; do echo "[$REPLY]"; done <<< 'a\nb'
+| 1) a
+| 2) b
+| #? [anb]
+| #? 
+[1]
+
+# The text of functions, export -f and readonly -f
+
+$ f() { echo hi; }; declare -f f
+| f () 
+| { 
+|     echo hi
+| }
+
+$ f() { ls /nosuch 2>/dev/null; echo a b >&2; cat <in >>out; }; declare -f f
+| f () 
+| { 
+|     ls /nosuch 2> /dev/null;
+|     echo a b 1>&2;
+|     cat < in >> out
+| }
+
+$ f() { if true; then echo a; elif false; then echo b; else echo c; fi; }; declare -f f
+| f () 
+| { 
+|     if true; then
+|         echo a;
+|     else
+|         if false; then
+|             echo b;
+|         else
+|             echo c;
+|         fi;
+|     fi
+| }
+
+$ f() { for i in 1 2 "a b"; do echo $i; done; while read x; do :; done < /dev/null; until true; do :; done; }; declare -f f
+| f () 
+| { 
+|     for i in 1 2 "a b";
+|     do
+|         echo $i;
+|     done;
+|     while read x; do
+|         :;
+|     done < /dev/null;
+|     until true; do
+|         :;
+|     done
+| }
+
+$ f() { case $1 in a|b) echo x;; c) ;; *) echo y; echo z;; esac; }; declare -f f
+| f () 
+| { 
+|     case $1 in 
+|         a | b)
+|             echo x
+|         ;;
+|         c)
+|
+|         ;;
+|         *)
+|             echo y;
+|             echo z
+|         ;;
+|     esac
+| }
+
+$ f() { ( cd /; pwd ); { echo a; }; (( x = 1 )); [[ $a == b && -f /x ]]; }; declare -f f
+| f () 
+| { 
+|     ( cd /;
+|     pwd );
+|     { 
+|         echo a
+|     };
+|     (( x = 1 ));
+|     [[ $a == b && -f /x ]]
+| }
+
+$ f() { a=1 b=2; a && b || c; ! d; x | y |& z; sleep 1 & echo; }; declare -f f
+| f () 
+| { 
+|     a=1 b=2;
+|     a && b || c;
+|     ! d;
+|     x | y 2>&1 | z;
+|     sleep 1 & echo
+| }
+
+$ f() { for ((i=0;i<3;i++)); do echo $i; done; }; declare -f f
+| f () 
+| { 
+|     for ((i=0; i<3; i++))
+|     do
+|         echo $i;
+|     done
+| }
+
+$ f() { cat <<X; echo after; }
+> hello $a
+> X
+> declare -f f
+| f () 
+| { 
+|     cat <<X
+| hello $a
+| X
+|
+|     echo after
+| }
+
+$ f() { g() { echo in; }; g; }; declare -f f
+| f () 
+| { 
+|     function g () 
+|     { 
+|         echo in
+|     };
+|     g
+| }
+
+$ f() ( echo sub ); declare -f f
+| f () 
+| { 
+|     ( echo sub )
+| }
+
+$ f() { echo "$(ls; pwd)" `date` $((1+2)) ${x:-a b}; }; declare -f f
+| f () 
+| { 
+|     echo "$(ls; pwd)" `date` $((1+2)) ${x:-a b}
+| }
+
+$ f() { echo hi; } >out 2>&1; declare -f f
+| f () 
+| { 
+|     echo hi
+| } > out 2>&1
+
+$ f() { echo hi; }; type f
+| f is a function
+| f () 
+| { 
+|     echo hi
+| }
+
+$ f() { echo hi; }; g() { :; }; declare -f
+| f () 
+| { 
+|     echo hi
+| }
+| g () 
+| { 
+|     :
+| }
+
+$ f() { echo hi; }; g() { :; }; declare -F; declare -F f; declare -F nosuch; echo $?
+| declare -f f
+| declare -f g
+| f
+| 1
+
+$ f() { echo hi $1; }; export -f f; "$BASH" -c 'f a'
+| hi a
+
+$ f() { echo hi $1; }; export -f f; export -pf; export -nf f; "$BASH" -c 'f a' 2>&1 | wc -l | tr -d ' '
+| f () 
+| { 
+|     echo hi $1
+| }
+| declare -fx f
+| 1
+
+$ f() { :; }; readonly -f f; f() { echo no; }; echo $?; unset -f f; echo $?; readonly -f; readonly -pf
+| s.sh: line 1: f: readonly function
+| 1
+| s.sh: line 1: unset: f: cannot unset: readonly function
+| 1
+| f () 
+| { 
+|     :
+| }
+| declare -fr f
+| f () 
+| { 
+|     :
+| }
+| declare -fr f
+
+$ readonly -f nosuch; echo $?; export -f nosuch; echo $?
+| s.sh: line 1: readonly: nosuch: not a function
+| 1
+| s.sh: line 1: export: nosuch: not a function
+| 1
+
+$ f() { :; }; declare -fr f; declare -F; declare -fx f; declare -F f; declare -F
+| declare -fr f
+| f
+| declare -frx f
+
+$ f() { select x in a b; do echo $x; done; }; declare -f f
+| f () 
+| { 
+|     select x in a b;
+|     do
+|         echo $x;
+|     done
+| }
+
+$ f() { time ls; time -p ls | wc; }; declare -f f
+| f () 
+| { 
+|     time ls;
+|     time -p ls | wc
+| }
+
+$ f() { while a; b; do c; done; if a; b; then c; fi; }; declare -f f
+| f () 
+| { 
+|     while a;
+|     b; do
+|         c;
+|     done;
+|     if a;
+|     b; then
+|         c;
+|     fi
+| }
+
+$ f() { a=(1 2 3); b+=(4); c[1]=2; }; declare -f f
+| f () 
+| { 
+|     a=(1 2 3);
+|     b+=(4);
+|     c[1]=2
+| }
+
+$ f() if true; then echo a; fi; declare -f f
+| f () 
+| { 
+|     if true; then
+|         echo a;
+|     fi
+| }
+
+$ f() { echo a >&2 2>&1 3>&- 4<&0 &>x &>>y >|z <<<"s"; }; declare -f f
+| f () 
+| { 
+|     echo a 1>&2 2>&1 3>&- 4<&0 &> x &>> y >| z <<< "s"
+| }
+
+$ f() { cat <<-'X' | wc; }
+> 	a $b
+> 	X
+> declare -f f
+| f () 
+| { 
+|     cat <<-'X' |
+| a $b
+| X
+|   wc
+| }
+
+$ f() { (a); (a; b) | c; { a; b; } | c; }; declare -f f
+| f () 
+| { 
+|     ( a );
+|     ( a;
+|     b ) | c;
+|     { 
+|         a;
+|         b
+|     } | c
+| }
+
+$ f() { a; b & }; declare -f f
+| f () 
+| { 
+|     a;
+|     b &
+| }
+
+$ f() { if a; then b & fi; }; declare -f f
+| f () 
+| { 
+|     if a; then
+|         b &
+|     fi
+| }
+
+# More of the text of functions
+
+$ f() { cat <<X; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X
+| hi
+| X
+|
+| }
+| =
+
+$ f() { cat <<X && ls; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X && 
+| hi
+| X
+|  ls
+| }
+| =
+
+$ f() { if cat <<X; then ls; fi; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     if cat <<X
+| hi
+| X
+|  then
+|         ls;
+|     fi
+| }
+| =
+
+$ f() { for i in a; do cat <<X; done; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     for i in a;
+|     do
+|         cat <<X
+| hi
+| X
+|
+|     done
+| }
+| =
+
+$ f() { (cat <<X); }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     ( cat <<X
+| hi
+| X
+|  )
+| }
+| =
+
+$ f() { cat <<X; cat <<Y; }
+> hi
+> X
+> ho
+> Y
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X
+| hi
+| X
+|
+|     cat <<Y
+| ho
+| Y
+|
+| }
+| =
+
+$ f() { cat <<X >o; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X > o
+| hi
+| X
+|
+| }
+| =
+
+$ f() { cat <<X | a | b; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X |
+| hi
+| X
+|   a | b
+| }
+| =
+
+$ f() { case a in a) cat <<X;; esac; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     case a in 
+|         a)
+|             cat <<X
+| hi
+| X
+|
+|         ;;
+|     esac
+| }
+| =
+
+$ f() { cat <<X & ls; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     cat <<X &
+| hi
+| X
+|   ls
+| }
+| =
+
+$ f() { { cat; } <<X; ls; }
+> hi
+> X
+> declare -f f; echo =
+| f () 
+| { 
+|     { 
+|         cat
+|     } <<X
+| hi
+| X
+|
+|     ls
+| }
+| =
+
+$ f() { for i; do ls; done; }; declare -f f
+| f () 
+| { 
+|     for i in "$@";
+|     do
+|         ls;
+|     done
+| }
+
+$ f() { if ! a; then b; fi; if a & then b; fi; }; declare -f f
+| f () 
+| { 
+|     if ! a; then
+|         b;
+|     fi;
+|     if a & then
+|         b;
+|     fi
+| }
+
+$ f() { if a; then (b); { c; }; fi; }; declare -f f
+| f () 
+| { 
+|     if a; then
+|         ( b );
+|         { 
+|             c
+|         };
+|     fi
+| }
+
+$ f() { ls 5</x {fd}>y; }; declare -f f
+| f () 
+| { 
+|     ls 5< /x {fd}> y
+| }
+
+$ f() { while a; do b & done; }; declare -f f
+| f () 
+| { 
+|     while a; do
+|         b &
+|     done
+| }
+
+$ f() { a & b & }; declare -f f
+| f () 
+| { 
+|     a & b &
+| }
+
+$ f() { a && b & c; }; declare -f f
+| f () 
+| { 
+|     a && b & c
+| }
+
+$ export 'x-y=1' 2>&1; env 'a%%=3' "$BASH" -c 'env | grep a%%; set | grep a%%; declare -p | grep a%%'
+| s.sh: line 1: export: `x-y=1': not a valid identifier
+| a%%=3
+| BASH_EXECUTION_STRING='env | grep a%%; set | grep a%%; declare -p | grep a%%'
+| declare -- BASH_EXECUTION_STRING="env | grep a%%; set | grep a%%; declare -p | grep a%%"
+
+$ env 'BASH_FUNC_g%%=() { echo in; }' "$BASH" -c 'g; declare -F'
+| in
+| declare -fx g
+
+$ a() { :; }; b() { ls; }; export -f a b; export -f; (f() { :; }; export -f f; env | grep -c FUNC)
+| a () 
+| { 
+|     :
+| }
+| declare -fx a
+| b () 
+| { 
+|     ls
+| }
+| declare -fx b
+| 3
+
+$ f() { :; }; readonly -f f; declare +r -f f; echo $?; declare -f nosuch; echo $?; f() { ls; }
+| s.sh: line 1: declare: f: readonly function
+| 1
+| 1
+| s.sh: line 1: f: readonly function
+[1]
+
+$ f() { :; }; readonly f; f() { ls; }; declare -fr f; (f() { ls; }; echo no); echo $?
+| s.sh: line 1: f: readonly function
+| no
+| 0
+
+$ f() { :; }; declare -frx f; declare -fp f; declare -pF f
+| f () 
+| { 
+|     :
+| }
+| declare -frx f
+| declare -frx f
+
+$ f() { echo "in $1"; }; g() { f "$1" b; }; export -f f g; "$BASH" -c 'g 1; declare -F; f() { echo new; }; "$BASH" -c "g 1"; export -fn f; "$BASH" -c "f; echo \$?" 2>/dev/null'
+| in 1
+| declare -fx f
+| declare -fx g
+| new
+| 127
+
+# Arrays that grow, shrink and hide each other
+
+$ a=(1 2 3); f() { local a=(x); a+=(y z); a[5]=q; echo "${a[@]}" "${!a[@]}"; g; echo "${a[@]}"; }; g() { a[1]=G; a+=(H); }; a[1]=two; a+=(4); f; echo "${a[@]}"; declare -p a
+| x y z q 0 1 2 5
+| x G z q H
+| 1 two 3 4
+| declare -a a=([0]="1" [1]="two" [2]="3" [3]="4")
+
+$ a=(1 2 3); a[7]=8; f() { local a; echo "[${a[@]}]"; a[2]=x; unset a; echo "[${a[@]}]"; }; f; declare -p a; g() { unset a; }; h() { local a=(5); a+=(6); g; declare -p a; a+=(n); }; h; declare -p a
+| []
+| []
+| declare -a a=([0]="1" [1]="2" [2]="3" [7]="8")
+| declare -a a=([0]="1" [1]="2" [2]="3" [7]="8")
+| declare -a a=([0]="1" [1]="2" [2]="3" [7]="8" [8]="n")
+
+$ declare -A m; for i in {1..60}; do m[k$i]=$i; done; for i in {1..60..2}; do unset "m[k$i]"; done; echo ${#m[@]} ${m[k2]} "[${m[k3]}]" ${m[k60]}; m[k3]=again; m+=([k2]=new [z]=26 [k4]+=x); echo ${#m[@]} ${m[k3]} ${m[k2]} ${m[k4]}; f() { local -A m=([p]=1); m[q]=2; echo ${#m[@]} ${m[k2]}; }; f; echo ${#m[@]} ${m[k60]}
+| 30 2 [] 60
+| 32 again new 4x
+| 2
+| 32 60
+
+$ a=(a b c); a+=([5]=f g [-1]=G); declare -p a; a+=([1]+=B); declare -p a; a+=([1+1]=two); declare -p a; a+=(); echo $? ${#a[@]}
+| declare -a a=([0]="a" [1]="b" [2]="c" [5]="f" [6]="G")
+| declare -a a=([0]="a" [1]="bB" [2]="c" [5]="f" [6]="G")
+| declare -a a=([0]="a" [1]="bB" [2]="two" [5]="f" [6]="G")
+| 0 5
+
+$ a=(1 2); readonly a; a+=(3); echo $?
+| s.sh: line 1: a: readonly variable
+[1]
+
+$ a=(1 2); readonly a; (a[0]=5); echo $?; (a+=()); echo $?; echo ${a[@]}
+| s.sh: line 1: a: readonly variable
+| 1
+| s.sh: line 1: a: readonly variable
+| 1
+| 1 2
+
+$ a=(1); a+=(2) true; echo ${a[@]}; a+=(3) b=4; echo ${a[@]} $b; a=(9) a+=(8); echo ${a[@]}; a+=(7) a+=(6); echo ${a[@]}
+| 1
+| 1 3 4
+| 9 8
+| 9 8 7 6
+
+$ a=(1 2 3); a[1]=x; (a+=(4); echo ${a[@]}); echo ${a[@]}; x=$(a[0]=z; echo ${a[@]}); echo $x ${a[@]}; echo ${a[@]} | { read y; a+=(p); echo ${a[@]}; }; echo ${a[@]}
+| 1 x 3 4
+| 1 x 3
+| z x 3 1 x 3
+| 1 x 3 p
+| 1 x 3
+
+$ for i in 9 3 7 1 5; do s[i]=$i; done; echo ${s[@]} ${!s[@]}; unset 's[7]' 's[-1]'; echo ${s[@]} ${!s[@]}; s+=(end); echo ${!s[@]}; s[4]=4; s[0]=0; echo ${!s[@]} ${s[@]:1:2} ${s[-1]}
+| 1 3 5 7 9 1 3 5 7 9
+| 1 3 5 1 3 5
+| 1 3 5 6
+| 0 1 3 4 5 6 1 3 end
+
+$ declare -i n=(1 2); n+=(1+1 [0]+=5); declare -p n; declare -u u=(a); u+=(b c); u[1]+=x; declare -p u
+| declare -ai n=([0]="6" [1]="2" [2]="2")
+| declare -au u=([0]="A" [1]="BX" [2]="C")
+
+$ a=(1 2 3); local_() { local -n r=a; r+=(4); r[0]=one; unset 'r[1]'; }; local_; declare -p a; a=("${a[@]}"); declare -p a; a+=("x y" $'n
+> l' '"q"' '\'); printf '<%s>' "${a[@]}"; echo
+| declare -a a=([0]="one" [2]="3" [3]="4")
+| declare -a a=([0]="one" [1]="3" [2]="4")
+| <one><3><4><x y><n
+| l><"q"><\>
+
+$ a[3]=x; echo ${#a[@]} "[$a]" ${!a[@]}; a+=(y); echo ${!a[@]}; unset a; a+=(z); declare -p a; b=v; b[2]=w; declare -p b; echo $b; b=V; declare -p b; export b; env | grep -c ^b=
+| 1 [] 3
+| 3 4
+| declare -a a=([0]="z")
+| declare -a b=([0]="v" [2]="w")
+| v
+| declare -a b=([0]="V" [2]="w")
+| 0
+[1]
+
+$ set -x; a=(1); a+=(2 "3 4"); a[1]=x; b=(9) a+=(5)
+| + a=(1)
+| + a+=(2 "3 4")
+| + a[1]=x
+| + b=(9)
+| + a+=(5)
+
+$ a=(1 2); a[1]=X cmd=1 true; declare -p a; IFS=, ; echo "${a[*]}"; mapfile -t -O 5 a <<< $'p
+> q'; declare -p a; read -a a <<< "k,l"; a+=(m); declare -p a
+| s.sh: line 1: `a[1]': not a valid identifier
+| declare -a a=([0]="1" [1]="2")
+| 1,2
+| declare -a a=([0]="1" [1]="2" [5]="p" [6]="q")
+| declare -a a=([0]="k" [1]="l" [2]="m")
+
+$ declare -A m=([a]=1 [b]=2 [a]=3); m+=(c 4 d 5); echo ${#m[@]} ${m[a]} ${m[d]}; k='x y]"$'; m[$k]=odd; echo "${m[$k]}"; unset "m[a]"; echo ${#m[@]} "[${m[a]}]"; [[ -v m[b] ]] && echo b; test -v 'm[a]' || echo no a
+| 4 3 5
+| odd
+| 4 []
+| b
+| no a
+
+# dirs, pushd and popd
+
+# not in the apps
+$ cd /; pushd /usr >/dev/null; pushd /bin >/dev/null; dirs +9; echo $?; dirs -9; echo $?; dirs +3; popd +9; echo $?; popd -3; echo $?; pushd +9; echo $?; pushd -3; echo $?; dirs +0; dirs -v -l +2; dirs -p -v
+| s.sh: line 1: dirs: 9: directory stack index out of range
+| 1
+| s.sh: line 1: dirs: 9: directory stack index out of range
+| 1
+| s.sh: line 1: dirs: 3: directory stack index out of range
+| s.sh: line 1: popd: +9: directory stack index out of range
+| 1
+| s.sh: line 1: popd: -3: directory stack index out of range
+| 1
+| s.sh: line 1: pushd: +9: directory stack index out of range
+| 1
+| s.sh: line 1: pushd: -3: directory stack index out of range
+| 1
+| /bin
+|  2  /
+|  0  /bin
+|  1  /usr
+|  2  /
+
+# not in the apps
+$ cd /; pushd -n; echo $?; dirs; pushd /usr >/dev/null; pushd -n; echo $?; dirs; pushd /bin >/dev/null; pushd -n +1; echo $?; dirs; pwd; popd -n +0; dirs; pwd; popd -n; dirs
+| 0
+| /
+| 0
+| /usr /
+| 0
+| /bin / /bin
+| /bin
+| /bin /bin
+| /bin /bin
+| /bin
+| /bin
+| /bin
+
+$ cd /; pushd /usr /bin; echo $?; popd a; echo $?; popd -x; echo $?; popd +; echo $?; dirs +; echo $?; pushd +; echo $?; pushd +1x; echo $?; popd a b; echo $?
+| s.sh: line 1: pushd: too many arguments
+| 1
+| s.sh: line 1: popd: a: invalid argument
+| popd: usage: popd [-n] [+N | -N]
+| 2
+| s.sh: line 1: popd: -x: invalid number
+| popd: usage: popd [-n] [+N | -N]
+| 2
+| s.sh: line 1: popd: +: invalid number
+| popd: usage: popd [-n] [+N | -N]
+| 2
+| s.sh: line 1: dirs: +: invalid number
+| dirs: usage: dirs [-clpv] [+N] [-N]
+| 2
+| s.sh: line 1: pushd: +: invalid number
+| pushd: usage: pushd [-n] [+N | -N | dir]
+| 2
+| s.sh: line 1: pushd: +1x: invalid number
+| pushd: usage: pushd [-n] [+N | -N | dir]
+| 2
+| s.sh: line 1: popd: a: invalid argument
+| popd: usage: popd [-n] [+N | -N]
+| 2
+
+# not in the apps
+$ cd /; pushd /usr >/dev/null; pushd -; echo $?; dirs; pushd -- /bin; popd --; dirs --; dirs -- +1; pushd -P; echo $?
+| /
+| / /usr /
+| 0
+| / /usr /
+| /bin / /usr /
+| / /usr /
+| / /usr /
+| / /usr /
+| s.sh: line 1: pushd: -P: invalid number
+| pushd: usage: pushd [-n] [+N | -N | dir]
+| 2
+
+# not in the apps
+$ cd /; pushd /usr >/dev/null; pushd /bin >/dev/null; pushd /etc > /dev/null; popd +2; popd -1; popd -0; popd +0; popd; echo $?; dirs -c -l; pushd /usr >/dev/null; dirs -c; dirs -v
+| /etc /bin /
+| /etc /
+| /etc
+| s.sh: line 1: popd: directory stack empty
+| s.sh: line 1: popd: directory stack empty
+| 1
+|  0  /usr
+
+# not in the apps
+$ mkdir -p a/b; CDPATH=$PWD/a; pushd b | sed 's,.*/d/,,' ; pushd b >/dev/null; dirs -l | sed 's,/[^ ]*/d/,,g'; pwd | sed 's,.*/d/,,'
+| DIR/a/b
+| ~/a/b ~
+| DIR/a/b DIR
+| DIR/a/b
+
+# not in the apps
+$ f() { local CDPATH=/usr; cd bin; pwd; }; f; cd bin 2>&1 | sed 's/^.*cd/cd/'; CDPATH=/usr; cd -P lib; cd -; cd /; CDPATH=/usr cd lib; pwd; cd ../bin; pwd; cd; pwd
+| /usr/bin
+| /usr/bin
+| cd: bin: No such file or directory
+| /usr/lib
+| /usr/bin
+| /usr/lib
+| /usr/lib
+| /usr/bin
+| DIR
+
+$ x=/usr; shopt -s cdable_vars; cd x; pwd; cd nosuch; cd $PWD/x; pushd x; dirs; unset x; cd x; cd ''; echo $?
+| /usr
+| /usr
+| s.sh: line 1: cd: nosuch: No such file or directory
+| s.sh: line 1: cd: /usr/x: No such file or directory
+| /usr
+| /usr /usr
+| /usr /usr
+| s.sh: line 1: cd: x: No such file or directory
+| 0
+
+$ mkdir n; cd n; touch a.c b.c d.o .h; GLOBIGNORE='*.o'; echo *; GLOBIGNORE='*.o:a*'; echo *; GLOBIGNORE=; echo *; unset GLOBIGNORE; echo *; echo .*; GLOBIGNORE=zz; echo .*; f() { local GLOBIGNORE=a*; echo *; }; f; echo *; for i in *.o; do echo $i; done; GLOBIGNORE=*.o; ls *.o 2>&1 | grep -c '[*]'; a=(*); echo ${#a[@]}
+| .h a.c b.c
+| .h b.c
+| .h a.c b.c d.o
+| a.c b.c d.o
+| .h
+| .h
+| .h b.c d.o
+| .h a.c b.c d.o
+| d.o
+| 1
+| 3
+
+$ mkdir n; cd n; mkdir s; touch s/y s/z y; GLOBIGNORE=y; echo *; echo s/*; GLOBIGNORE='s/*'; echo s/*; GLOBIGNORE='*/y'; echo s/*; GLOBIGNORE='[xz]:s*'; echo *; echo s/*; shopt -s extglob; GLOBIGNORE='@(y|s)'; echo *; GLOBIGNORE='[[:alpha:]]'; echo *
+| s
+| s/y s/z
+| s/*
+| s/z
+| y
+| s/*
+| *
+| *
+
+$ mkdir n; cd n; mkdir -p d/e .g/h 'm* x'; touch d/e/z .g/q 'm* x/z'; ln -s d l; ln -s z d/e/zz; shopt -s globstar; echo **; echo **/z; echo l/**; echo **/*; shopt -s dotglob; echo **; echo **/; echo nosuch/**; echo l/**/z; shopt -s nullglob; echo nosuch/** end; shopt -u globstar; echo **; echo **/*
+| d d/e d/e/z d/e/zz l m* x m* x/z
+| d/e/z m* x/z
+| l/ l/e l/e/z l/e/zz
+| d d/e d/e/z d/e/zz l m* x m* x/z
+| .g .g/h .g/q d d/e d/e/z d/e/zz l m* x m* x/z
+| .g/ .g/h/ d/ d/e/ l/ m* x/
+| nosuch/**
+| l/e/z
+| end
+| .g d l m* x
+| .g/h .g/q d/e l/e m* x/z
+
+# Variables that bash sets
+
+$ declare -p UID EUID PPID RANDOM SRANDOM SECONDS LINENO BASHPID EPOCHSECONDS EPOCHREALTIME BASH_SUBSHELL HISTCMD 2>&1 | sed 's/"[0-9.]*"/N/'
+| declare -ir UID=N
+| declare -ir EUID=N
+| declare -ir PPID=N
+| declare -i RANDOM=N
+| declare -i SRANDOM=N
+| declare -i SECONDS=N
+| declare -- LINENO=N
+| declare -i BASHPID=N
+| declare -- EPOCHSECONDS=N
+| declare -- EPOCHREALTIME=N
+| declare -- BASH_SUBSHELL=N
+| declare -i HISTCMD=N
+
+$ UID=5; echo "$? after"
+| s.sh: line 1: UID: readonly variable
+[1]
+
+$ PPID=5; echo after; echo $?
+| s.sh: line 1: PPID: readonly variable
+[1]
+
+$ BASHPID=5; echo $?
+| 0
+
+$ echo $BASH_COMMAND; f() { echo "$BASH_COMMAND"; }; f 1 2; x=$BASH_COMMAND; echo "$x"
+| echo $BASH_COMMAND
+| echo "$BASH_COMMAND"
+| x=$BASH_COMMAND
+
+$ trap 'echo "[$BASH_COMMAND]"' EXIT; ls /nosuch 2>/dev/null; x=1
+| [x=1]
+
+$ trap 'echo "[$BASH_COMMAND]"' DEBUG; echo a; for i in 1 2; do :; done; [[ a == b ]]; ((1+1)); case a in a) echo q;; esac; y=2; f() { echo in; }; f; if true; then echo t; fi; a=(1 2)
+| [echo a]
+| a
+| [for i in 1 2]
+| [:]
+| [for i in 1 2]
+| [:]
+| [[[ a == b ]]]
+| [((1+1))]
+| [case a in ]
+| [echo q]
+| q
+| [y=2]
+| [f]
+| in
+| [true]
+| [echo t]
+| t
+| [a=(1 2)]
+
+$ trap 'echo "[$BASH_COMMAND]"' ERR; false; ls /nosuch 2>/dev/null; echo done
+| [false]
+| [ls /nosuch 2> /dev/null]
+| done
+
+$ echo "$BASH_COMMAND" 'a b'; echo "$BASH_COMMAND"   >/dev/stdout
+| echo "$BASH_COMMAND" 'a b' a b
+| echo "$BASH_COMMAND" > /dev/stdout
+
+$ echo $BASH_SUBSHELL; (echo $BASH_SUBSHELL; (echo $BASH_SUBSHELL)); echo $(echo $BASH_SUBSHELL); echo $BASH_SUBSHELL | cat; { echo $BASH_SUBSHELL; }; { echo $BASH_SUBSHELL; } & wait
+| 0
+| 1
+| 2
+| 1
+| 0
+| 0
+| 1
+
+$ BASH_SUBSHELL=9; echo $BASH_SUBSHELL; (echo $BASH_SUBSHELL)
+| 9
+| 10
+
+$ echo $BASH_ARGV0; BASH_ARGV0=zed; echo $0 $BASH_ARGV0; nosuch_cmd
+| s.sh
+| zed zed
+| s.sh: line 1: nosuch_cmd: command not found
+[127]
+
+$ echo "[$BASH_EXECUTION_STRING]"; "$BASH" -c 'echo "$BASH_EXECUTION_STRING"; x=1' 2>&1
+| []
+| echo "$BASH_EXECUTION_STRING"; x=1
+
+$ echo $SHELLOPTS; set -e; echo $SHELLOPTS; set +B; echo $SHELLOPTS; set -o pipefail; echo $SHELLOPTS
+| braceexpand:hashall:interactive-comments
+| braceexpand:errexit:hashall:interactive-comments
+| errexit:hashall:interactive-comments
+| errexit:hashall:interactive-comments:pipefail
+
+$ SHELLOPTS=x; echo $?
+| s.sh: line 1: SHELLOPTS: readonly variable
+[1]
+
+$ echo $BASHOPTS; shopt -s nullglob; echo $BASHOPTS
+| checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath
+| checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:nullglob:patsub_replacement:progcomp:promptvars:sourcepath
+
+$ BASHOPTS=x; echo $?
+| s.sh: line 1: BASHOPTS: readonly variable
+[1]
+
+$ [[ $SRANDOM == $SRANDOM ]]; echo $?; echo ${#SRANDOM} | grep -c '[0-9]'; SRANDOM=5; echo $?
+| 1
+| 1
+| 0
+
+# not in the apps
+$ echo ${DIRSTACK[0]} ${#DIRSTACK[@]}; cd /usr; pushd /usr/bin >/dev/null; echo ${DIRSTACK[@]}; DIRSTACK[1]=/etc; dirs; echo ${DIRSTACK[1]}
+| DIR 1
+| /usr/bin /usr
+| /usr/bin /etc
+| /etc
+
+$ echo ${#GROUPS[@]} | grep -c '^[1-9]'; [ "${GROUPS[0]}" = "$(id -g)" ] && echo yes; GROUPS=5; echo $? ${GROUPS[0]} | cut -c1-2
+| 1
+| yes
+| 0 
+
+$ echo $HISTCMD; echo $HISTCMD
+| 0
+| 0
+
+$ echo "$COMP_WORDBREAKS" | od -An -tx1 | tr -d ' \n'
+| 20090a2227403e3c3d3b7c26283a0a
+\ no newline at the end
+
+$ echo $SHLVL; "$BASH" -c 'echo $SHLVL'; (echo $SHLVL)
+| 1
+| 2
+| 1
+
+$ echo a b c; echo $_; x=5; echo "[$_]"; ls / >/dev/null; echo $_; f() { :; }; f x y; echo $_; : 'a b'; echo "$_"; true; echo $_
+| a b c
+| c
+| []
+| /
+| y
+| a b
+| true
+
+$ unset RANDOM; echo "[$RANDOM]"; RANDOM=5; echo $RANDOM; unset SECONDS; echo "[$SECONDS]"; SECONDS=3; echo $SECONDS; unset LINENO; echo "[$LINENO]"
+| []
+| 5
+| []
+| 3
+| []
+
+$ unset BASH_COMMAND EPOCHSECONDS BASHPID; echo "$? [$BASH_COMMAND$EPOCHSECONDS$BASHPID]"; unset GROUPS DIRSTACK HISTCMD; echo "$? [$GROUPS$DIRSTACK$HISTCMD]"; unset UID; echo $?
+| 0 []
+| 0 []
+| s.sh: line 1: unset: UID: cannot unset: readonly variable
+| 1
+
+$ unset FUNCNAME; f() { echo "[$FUNCNAME]"; }; f; unset BASH_SOURCE; echo $?; unset PIPESTATUS; echo $? "[${PIPESTATUS[0]}]"; false; echo "[${PIPESTATUS[0]}]"
+| []
+| s.sh: line 1: unset: BASH_SOURCE: cannot unset
+| 1
+| 0 [0]
+| [1]
+
+$ env | grep -c '^_='; export q=1; /usr/bin/env | grep -c '^_='
+| 1
+| 1
+
+$ echo "${BASH_VERSINFO[0]}"; BASH_VERSINFO[0]=9; echo "$?"; echo "${BASH_VERSINFO[0]}"
+| 5
+| s.sh: line 1: BASH_VERSINFO: readonly variable
+[1]
+
+# not in the apps
+$ alias q=ls; echo "${BASH_ALIASES[q]}"; BASH_ALIASES[z]='echo zz'; alias z; hash -p /bin/ls lsx; echo "${BASH_CMDS[lsx]}"; BASH_CMDS[tt]=/bin/echo; tt hello
+| ls
+| alias z='echo zz'
+| /bin/ls
+| hello
+
+$ BASH_COMPAT=4.4; echo $BASH_COMPAT; BASH_COMPAT=9; echo "[$BASH_COMPAT] $?"; BASH_COMPAT=44; echo $BASH_COMPAT; shopt compat44
+| 4.4
+| s.sh: line 1: BASH_COMPAT: 9: compatibility value out of range
+| [9] 0
+| 44
+| compat44       	on
+
+$ printf '%s
+> ' "${BASH_ARGV[@]}" "${#BASH_ARGC[@]}"; shopt -s extdebug; f() { echo "${BASH_ARGV[@]}" "${BASH_ARGC[@]}"; }; f a b c
+| 1
+| c b a 3 0
+
+$ echo $LINENO; f() { echo $LINENO; }; f; eval 'echo $LINENO'; LINENO=50; echo $LINENO
+| 1
+| 1
+| 1
+| 1
+
+# Variables, options and commands that had no effect
+
+# not in the apps
+$ mkdir -p a/b c; CDPATH=./a:.; cd b; echo $? ${PWD##*/}; cd ../..; cd c; echo $? ${PWD##*/}; cd ..; CDPATH=:a; cd b; pwd | sed 's,.*/d,d,'
+| DIR/a/b
+| 0 b
+| DIR/c
+| 0 c
+| DIR/a/b
+| DIR/a/b
+
+# not in the apps
+$ mkdir -p a/b; CDPATH=$PWD/a; cd b | sed 's,.*/d/,,'; cd ./b; echo $?; cd nosuch; echo $?; cd a; cd b | sed 's,.*/d/,,'
+| DIR/a/b
+| s.sh: line 1: cd: ./b: No such file or directory
+| 1
+| s.sh: line 1: cd: nosuch: No such file or directory
+| 1
+| DIR/a/b
+
+$ mkdir -p a/b; dir=a/b; shopt -s cdable_vars; cd dir | sed 's,.*/d/,,'; cd dir >/dev/null; echo $? ${PWD##*/}; cd nosuch; echo $?
+| a/b
+| 0 b
+| s.sh: line 1: cd: nosuch: No such file or directory
+| 1
+
+$ mkdir n; cd n; touch a.c b.c d.o; GLOBIGNORE='*.o'; echo *; GLOBIGNORE='*.o:a*'; echo *; touch .h; echo *; GLOBIGNORE=; echo *; unset GLOBIGNORE; echo *; for f in *; do echo $f; done
+| a.c b.c
+| b.c
+| .h b.c
+| .h a.c b.c d.o
+| a.c b.c d.o
+| a.c
+| b.c
+| d.o
+
+$ mkdir n; cd n; touch .x y; GLOBIGNORE=y; echo *; shopt dotglob; GLOBIGNORE=; shopt dotglob; mkdir s; touch s/y s/z; GLOBIGNORE=y; echo s/*; GLOBIGNORE='s/*'; echo s/*; GLOBIGNORE='*'; echo s/*; echo *
+| .x
+| dotglob        	on
+| dotglob        	on
+| s/y s/z
+| s/*
+| s/*
+| *
+
+$ mkdir n; cd n; mkdir -p d/e/f; touch x.c d/y.c d/e/z.c d/e/f/w.c d/.h.c; shopt -s globstar; echo **; echo **/; echo **/*.c; echo d/**; echo d/**/*.c; echo **/e; echo **.c; echo **/**/w.c
+| d d/e d/e/f d/e/f/w.c d/e/z.c d/y.c x.c
+| d/ d/e/ d/e/f/
+| d/e/f/w.c d/e/z.c d/y.c x.c
+| d/ d/e d/e/f d/e/f/w.c d/e/z.c d/y.c
+| d/e/f/w.c d/e/z.c d/y.c
+| d/e
+| x.c
+| d/e/f/w.c
+
+$ mkdir n; cd n; mkdir -p d/e .g/h; touch d/e/z .g/q; ln -s d l; shopt -s globstar; echo **; echo **/z; echo l/**; echo **/*; shopt -s dotglob; echo **; echo **/; echo nosuch/**; shopt -s nullglob; echo nosuch/** end
+| d d/e d/e/z l
+| d/e/z
+| l/ l/e l/e/z
+| d d/e d/e/z l
+| .g .g/h .g/q d d/e d/e/z l
+| .g/ .g/h/ d/ d/e/ l/
+| nosuch/**
+| end
+
+$ exec 5> t; BASH_XTRACEFD=5; set -x; echo a; set +x; cat t; BASH_XTRACEFD=; set -x; echo b; set +x
+| a
+| + echo a
+| + set +x
+| + echo b
+| b
+| + set +x
+
+$ BASH_XTRACEFD=99; echo $?; BASH_XTRACEFD=abc; echo $?; set -x; echo hi; set +x
+| s.sh: line 1: BASH_XTRACEFD: 99: invalid value for trace file descriptor
+| 0
+| s.sh: line 1: BASH_XTRACEFD: abc: invalid value for trace file descriptor
+| 0
+| + echo hi
+| hi
+| + set +x
+
+$ exec 5> t; BASH_XTRACEFD=5; set -x; echo a; BASH_XTRACEFD=2; echo b; echo c >&5; set +x; cat t
+| a
+| + echo b
+| b
+| + echo c
+| + set +x
+| + echo a
+| + BASH_XTRACEFD=2
+| c
+
+$ shopt -s lastpipe; echo a b | read x y; echo "$x $y"; x=1; echo q | { read z; x=2; }; echo $x $z; echo 1 | (x=5); echo $x; true | false; echo $?; false | true; echo ${PIPESTATUS[@]}
+| a b
+| 2 q
+| 2
+| 1
+| 1 0
+
+$ shopt -s lastpipe; f() { echo v | read r; echo $r; local q; echo w | read q; echo $q; }; f; echo $r; echo a | exit 3; echo no
+| v
+| w
+| v
+[3]
+
+$ shopt -s lastpipe; n=0; printf '1\n2\n' | while read a; do n=$((n+a)); done; echo $n; echo a | while read a; do break; done; echo $a; seq 3 | mapfile -t m; echo ${m[@]}; echo hi | cat | read z; echo $z
+| 3
+| a
+| 1 2 3
+| hi
+
+$ shopt -s localvar_inherit; x=5; f() { local x; echo $x; x=6; local y; echo "[${y-unset}]"; }; f; echo $x; declare -i n=3; g() { local n; n=1+1; echo $n; }; g; a=(1 2); h() { local -a a; echo ${a[@]}; }; h
+| 5
+| [unset]
+| 5
+| 2
+| 1 2
+
+$ x=5; f() { local -I x; echo $x; x=7; local -I x=8; echo $x; }; f; echo $x; declare -u u=ab; g() { local -I u; u=cd; echo $u; }; g; local -I q; echo $?
+| 5
+| 8
+| 5
+| CD
+| s.sh: line 1: local: can only be used in a function
+| 1
+
+$ declare -c x=hello; echo $x; x='two WORDS'; echo $x; declare -p x; declare -u x; x=ab; echo $x; declare -p x
+| Hello
+| Two words
+| declare -c x="Two words"
+| AB
+| declare -u x="AB"
+
+$ f() { :; }; readonly -f f; f() { echo no; }; echo $?; readonly -f; unset -f f; echo $?; readonly -f nosuch; echo $?; declare -fr g; declare -F
+| s.sh: line 1: f: readonly function
+| 1
+| f () 
+| { 
+|     :
+| }
+| declare -fr f
+| s.sh: line 1: unset: f: cannot unset: readonly function
+| 1
+| s.sh: line 1: readonly: nosuch: not a function
+| 1
+| declare -fr f
+
+$ set -v; echo a; set +v; echo b
+| a
+| b
+
+$ set -t; echo a; echo b
+| a
+| b
+
+# not in the apps
+$ cd /; pushd /usr; pushd /bin >/dev/null; dirs; dirs -v; dirs -p; dirs +1; dirs -0; dirs -l +0; pushd +1; popd; popd +0; dirs -c; dirs; popd
+| /usr /
+| /bin /usr /
+|  0  /bin
+|  1  /usr
+|  2  /
+| /bin
+| /usr
+| /
+| /usr
+| /
+| /bin
+| /usr / /bin
+| / /bin
+| /bin
+| /bin
+| s.sh: line 1: popd: directory stack empty
+[1]
+
+$ cd /; pushd -n /usr; pwd; dirs; popd -n; pwd; pushd; echo $?; pushd -n /a; pushd -n /b; dirs; popd -n +1; dirs; popd -0; dirs; pushd +5; echo $?; popd +7; echo $?; pushd -x; echo $?; dirs -x; echo $?; dirs a; echo $?
+| / /usr
+| /
+| / /usr
+| /
+| /
+| s.sh: line 1: pushd: no other directory
+| 1
+| / /a
+| / /b /a
+| / /b /a
+| / /a
+| / /a
+| /
+| /
+| s.sh: line 1: pushd: directory stack empty
+| 1
+| s.sh: line 1: popd: directory stack empty
+| 1
+| s.sh: line 1: pushd: -x: invalid number
+| pushd: usage: pushd [-n] [+N | -N | dir]
+| 2
+| s.sh: line 1: dirs: -x: invalid number
+| dirs: usage: dirs [-clpv] [+N] [-N]
+| 2
+| s.sh: line 1: dirs: a: invalid option
+| dirs: usage: dirs [-clpv] [+N] [-N]
+| 2
+
+# not in the apps
+$ cd /; pushd /usr >/dev/null; pushd /bin >/dev/null; pushd -0 ; pushd -1; popd -1; popd +1; pushd /nosuch; echo $?; dirs; dirs +9; echo $?; echo ~+ ~- ~0 ~1 ~+1 ~-0
+| / /bin /usr
+| /bin /usr /
+| /bin /
+| /bin
+| s.sh: line 1: pushd: /nosuch: No such file or directory
+| 1
+| /bin
+| s.sh: line 1: dirs: directory stack empty
+| 1
+| /bin / /bin ~1 ~+1 /bin
+
+$ HOME=/usr; cd /usr/lib; pushd /usr >/dev/null; dirs; dirs -l; dirs -v; dirs -lp; dirs -v +1; echo "${DIRSTACK[@]}"; DIRSTACK[1]=/etc; dirs; popd; pwd
+| ~ ~/lib
+| /usr /usr/lib
+|  0  ~
+|  1  ~/lib
+| s.sh: line 1: dirs: -lp: invalid number
+| dirs: usage: dirs [-clpv] [+N] [-N]
+|  1  ~/lib
+| /usr /usr/lib
+| ~ /etc
+| /etc
+| /etc
+
+$ export TZ=UTC; printf '%(%Y-%m-%d %H)T\n' 0; printf '%(%F %T)T|\n' 86400; printf '%(%s)T\n' 5; printf '[%()T]\n' 0 | wc -c | tr -d ' '; [ "$(printf '%(%s)T' -1)" -ge 1700000000 ]; echo $?; [ "$(printf '%(%s)T')" -ge 1700000000 ]; echo $?
+| 1970-01-01 00
+| 1970-01-02 00:00:00|
+| 5
+| 11
+| 0
+| 0
+
+$ sleep 0 & a=$!; cat <(echo x) >/dev/null; [ $! != $a ]; echo $?; : >(cat >/dev/null); wait $!; echo $?; cat <(exit 3) ; wait $!; echo $?
+| 0
+| 0
+| 3
+
+$ select x in a b c; do echo "got $x $REPLY"; break; done <<< 2
+| 1) a
+| 2) b
+| 3) c
+| #? got b 2
+
+$ select x in a b; do echo "[$x] [$REPLY]"; done <<< $'1\n\n9\nfoo\n2'; echo $?
+| 1) a
+| 2) b
+| #? [a] [1]
+| #? 1) a
+| 2) b
+| #? [] [9]
+| #? [] [foo]
+| #? [b] [2]
+| #? 
+| 1
+
+$ PS3='pick: '; select x in one two; do echo $x; break; done <<< 1; f() { select a; do echo $a; break; done; }; f p q <<< 2; select x in; do echo no; done; echo $?; select x in a; do continue; done <<< 1; echo $? $REPLY
+| 1) one
+| 2) two
+| pick: one
+| 1) p
+| 2) q
+| pick: q
+| 0
+| 1) a
+| pick: pick: 
+| 1
+
+$ COLUMNS=40; select x in $(seq 1 25); do echo $x; break; done <<< 25; select f in alpha beta gamma delta epsilon; do echo $f; break; done <<< 3
+| 1) 1	 6) 6	11) 11	16) 16	21) 21
+| 2) 2	 7) 7	12) 12	17) 17	22) 22
+| 3) 3	 8) 8	13) 13	18) 18	23) 23
+| 4) 4	 9) 9	14) 14	19) 19	24) 24
+| 5) 5	10) 10	15) 15	20) 20	25) 25
+| #? 25
+| 1) alpha    3) gamma	5) epsilon
+| 2) beta	    4) delta
+| #? gamma
+
+$ COLUMNS=80; select x in {a..z}; do [ $x ] || break; echo $x; done <<< $'5\n0'; select x in a b; do false; break; done <<< 1; echo $?; select x in a b; { echo $x; break; } <<< 1
+| 1) a    4) d   7) g  10) j  13) m  16) p  19) s	 22) v	25) y
+| 2) b    5) e   8) h  11) k  14) n  17) q  20) t	 23) w	26) z
+| 3) c    6) f   9) i  12) l  15) o  18) r  21) u	 24) x
+| #? e
+| #? 1) a
+| 2) b
+| #? 0
+| 1) a
+| 2) b
+| #? a
+
+# BASH_COMMAND, RANDOM, lastpipe, and wait for a process substitution
+
+$ RANDOM=42; echo $RANDOM $RANDOM $RANDOM; RANDOM=0; echo $RANDOM $RANDOM; RANDOM=99999999999; echo $RANDOM; RANDOM=-5; echo $RANDOM; RANDOM=x; echo $RANDOM; RANDOM=3000000000; echo $RANDOM $RANDOM
+| 17772 26794 1435
+| 20814 24386
+| 19962
+| 17653
+| 20814
+| 8316 26253
+
+$ trap 'echo "[$BASH_COMMAND]"' DEBUG; for ((i=0;i<2;i++)); do :; done; select x in a; do break; done <<< 1; while [ $i -lt 4 ]; do ((i++)); done; sleep 0 & wait; (echo sub); ls | cat >/dev/null
+| [((i=0))]
+| [((i<2))]
+| [:]
+| [((i++))]
+| [((i<2))]
+| [:]
+| [((i++))]
+| [((i<2))]
+| [select x in a]
+| 1) a
+| #? [break]
+| [[ $i -lt 4 ]]
+| [((i++))]
+| [[ $i -lt 4 ]]
+| [((i++))]
+| [[ $i -lt 4 ]]
+| [sleep 0]
+| [wait]
+| sub
+| [ls]
+| [cat > /dev/null]
+
+$ trap 'echo "[$BASH_COMMAND]"; exit 3' DEBUG; for i in 1; do echo no; done
+| [for i in 1]
+[3]
+
+$ trap 'echo "[$BASH_COMMAND]"' USR1; kill -USR1 $$; echo x; x=5 y=6 env | grep -c ^x
+| [kill -USR1 $$]
+| x
+| 1
+
+$ : <(exit 3); wait $!; echo $?; wait $!; echo $?; wait; echo $?
+| 3
+| 3
+| 0
+
+$ cat <(sleep 0.2; exit 5) ; wait $!; echo $?; : <(exit 4) <(exit 6); wait $!; echo $?; jobs; wait 99999; echo $?
+| 5
+| 6
+| s.sh: line 1: wait: pid 99999 is not a child of this shell
+| 127
+
+$ echo hi > >(sleep 0.1; cat; exit 2); wait; echo done; wait $!; echo $?
+| hi
+| done
+| 2
+
+$ shopt -s lastpipe; echo a | { read x; exit 4; }; echo no
+[4]
+
+$ shopt -s lastpipe; f() { echo a | { read x; return 4; }; echo no; }; f; echo $? $x; for i in 1 2; do echo q | while read y; do break 2; done; echo no; done; echo $i $y
+| 4 a
+| 1 q
+
+$ shopt -s lastpipe; false | true; echo $? ${PIPESTATUS[@]}; true | false; echo $? ${PIPESTATUS[@]}; ! echo a | read x; echo $? ${PIPESTATUS[@]}; set -o pipefail; (exit 3) | true; echo $?
+| 0 1 0
+| 1 0 1
+| 1 0 0
+| 3
+
+$ shopt -s lastpipe; seq 1000000 | read x; echo $x ${PIPESTATUS[@]}; echo in | cat; echo a | (read x; echo $x); echo b | echo $BASH_SUBSHELL; read z <<< 5; echo $z
+| 1 141 0
+| in
+| a
+| 0
+| 5
+
+$ shopt -s lastpipe; set -m; echo a | read x; echo "[$x]"; set +m; echo a | read x & wait; echo "[$x]"; set -e; echo a | false; echo no
+| []
+| []
+[1]
+
+$ shopt -s lastpipe; x=1; echo a | x=5; echo $x; echo a | read v < /dev/null; echo "$? [$v]"; echo 7 | { echo 8 | { read i; echo $i; }; read o; echo $o; }; echo e | cat - <(echo f) | sort | mapfile -t m; echo ${#m[@]} ${m[1]}
+| 5
+| 1 []
+| 8
+| 7
+| 2 f
+
+# Prompts
+
+$ x='\D{%Y}|\D{}|\j|\!|\#|\q|\[a\]|A|'; r="${x@P}"; echo "${r#20[0-9][0-9]}" | sed 's/[0-9][0-9]*:[0-9]*:[0-9]* *[AP]*M*/T/' | od -An -tx1 | tr -d ' \n'
+| 7c547c307c317c317c5c717c617c417c1b0a
+\ no newline at the end
+
+$ cd /usr/share; HOME=/usr; x='\w \W'; echo "${x@P}"; cd /usr; echo "${x@P}"; cd /; echo "${x@P}"; HOME=/; echo "${x@P}"
+| ~/share share
+| ~ ~
+| / /
+| / /
+
+$ cd /usr/share/doc; PROMPT_DIRTRIM=1; HOME=/nowhere; x='\w \W'; echo "${x@P}"; PROMPT_DIRTRIM=2; echo "${x@P}"; PROMPT_DIRTRIM=5; echo "${x@P}"; HOME=/usr; PROMPT_DIRTRIM=1; echo "${x@P}"
+| .../doc doc
+| .../share/doc doc
+| /usr/share/doc doc
+| ~/.../doc doc
+
+$ x='\@ \A \T'; echo "${x@P}" | tr 0-9 N | tr P A
+| NN:NN AM NN:NN NN:NN:NN
+
+$ sleep 0.2 & x='\j'; echo "${x@P}"; wait; echo "${x@P}"
+| 1
+| 0
+
+$ v='$(echo a)'; x='\$ $v'; echo "${x@P}"; v='\w'; x='$v'; echo "${x@P}"
+| $ $(echo a)
+| \w
+
+$ x='a\'; echo "${x@P}"
+| a\
+
+$ x='\$HOME'; HOME=/h; echo "${x@P}"
+| $HOME
+
+$ PS4='\w+ '; cd /usr; set -x; echo a
+| /usr+ echo a
+| a
+
+$ PS4='$LINENO:'; set -x; echo a
+| 1:echo a
+| a
+
+# What a new shell takes from the environment
+
+$ echo 'echo env:$0:$1:$BASH_ENV' > e; BASH_ENV=./e "$BASH" -c 'echo hi' zz a; echo 'echo s' > s; BASH_ENV=./e "$BASH" ./s q; BASH_ENV='$PWD/e' "$BASH" ./s; BASH_ENV=nofile "$BASH" ./s; echo 'echo in' | BASH_ENV=./e "$BASH" | tail -1; echo 'exit 3' > e; BASH_ENV=./e "$BASH" ./s; echo $?; echo 'x=7; f() { echo ff; }; alias q="echo al"' > e; echo 'echo $x; f; q' > s; BASH_ENV=./e "$BASH" ./s; BASH_ENV=./e "$BASH" --posix ./s
+| env:zz:a:./e
+| hi
+| env:./s:q:./e
+| s
+| env:./s::$PWD/e
+| s
+| s
+| in
+| 3
+| 7
+| ff
+| ./s: line 1: q: command not found
+|
+| ./s: line 1: f: command not found
+| ./s: line 1: q: command not found
+[127]
+# not in the apps
+$ echo 'echo env' > e; BASH_ENV=./e sh -c 'echo x'
+| x
+
+$ export SHELLOPTS; set -f; "$BASH" -c 'echo *; export -p | grep SHELLOPTS'
+| *
+| declare -rx SHELLOPTS="braceexpand:hashall:interactive-comments:noglob"
+
+$ "$BASH" -c 'echo "$BASH_EXECUTION_STRING"; export BASH_EXECUTION_STRING; env | grep EXECUTION; declare -p BASH_EXECUTION_STRING'; echo 'echo "[$BASH_EXECUTION_STRING]"' | "$BASH"
+| echo "$BASH_EXECUTION_STRING"; export BASH_EXECUTION_STRING; env | grep EXECUTION; declare -p BASH_EXECUTION_STRING
+| BASH_EXECUTION_STRING=echo "$BASH_EXECUTION_STRING"; export BASH_EXECUTION_STRING; env | grep EXECUTION; declare -p BASH_EXECUTION_STRING
+| declare -x BASH_EXECUTION_STRING="echo \"\$BASH_EXECUTION_STRING\"; export BASH_EXECUTION_STRING; env | grep EXECUTION; declare -p BASH_EXECUTION_STRING"
+| []
+
+# not in the apps
+$ env -i ${ASAN_OPTIONS+ASAN_OPTIONS="$ASAN_OPTIONS"} "$BASH" -c 'export -p | grep -v "__CF\|ASAN"; echo "$TERM|$PS4|$OPTERR"'
+| declare -x OLDPWD
+| declare -x PWD="DIR"
+| declare -x SHLVL="1"
+| dumb|+ |1
+
+# Subshells and their variables
+
+$ { echo $BASH_SUBSHELL; } | cat; (echo $BASH_SUBSHELL) | cat; { (echo $BASH_SUBSHELL); } | cat; f() { echo $BASH_SUBSHELL; }; f | cat; for i in 1; do echo $BASH_SUBSHELL; done | cat; echo x | while read; do echo $BASH_SUBSHELL; done
+| 1
+| 1
+| 2
+| 1
+| 1
+| 1
+
+$ x=$(echo $(echo $BASH_SUBSHELL)); echo $x; (x=$(echo $BASH_SUBSHELL); echo $x); trap 'echo $BASH_SUBSHELL' EXIT; (trap 'echo $BASH_SUBSHELL' EXIT)
+| 2
+| 2
+| 1
+| 0
+
+$ BASH_SUBSHELL=abc; echo $BASH_SUBSHELL; BASH_SUBSHELL=5+1; echo $BASH_SUBSHELL; f() { local BASH_SUBSHELL=7; echo $BASH_SUBSHELL; }; f; echo $BASH_SUBSHELL; unset BASH_SUBSHELL; echo "[$BASH_SUBSHELL]"; BASH_SUBSHELL=3; (echo $BASH_SUBSHELL)
+| 0
+| 0
+| 7
+| 0
+| []
+| 3
+
+$ f() { local UID=7; echo $?; }; f; g() { local RANDOM=5 BASHPID=3 PPID; echo $RANDOM $BASHPID; }; g; h() { local LINENO=70 HISTCMD=4 GROUPS=5; echo $LINENO $HISTCMD; }; h
+| s.sh: line 1: local: UID: readonly variable
+| 1
+| s.sh: line 1: local: PPID: readonly variable
+| 5 3
+| s.sh: line 1: local: GROUPS: variable may not be assigned value
+| 70 4
+
+$ f() { local EPOCHSECONDS=1 SRANDOM=2 DIRSTACK=3 FUNCNAME=4 BASH_COMMAND=5; echo $EPOCHSECONDS $SRANDOM $DIRSTACK $FUNCNAME; }; f
+| s.sh: line 1: local: FUNCNAME: variable may not be assigned value
+| 1 2 3 f
+
+$ FUNCNAME=x; BASH_SOURCE=y; echo "[$FUNCNAME] [$BASH_SOURCE]"; BASH_LINENO=5; echo $BASH_LINENO; PIPESTATUS=7; echo $PIPESTATUS; GROUPS=1; HISTCMD=5; echo $HISTCMD
+| [] [s.sh]
+| 0
+| 0
+| 0
+
+$ readonly BASH_COMMAND; echo $?; readonly SECONDS; SECONDS=5; echo no
+| 0
+| s.sh: line 1: SECONDS: readonly variable
+[1]
+
+$ unset 'BASH_ALIASES[z]'; alias z=y; unset 'BASH_ALIASES[z]'; echo $?; alias; echo "${!BASH_ALIASES[@]}"; alias a=b c=d; echo ${#BASH_ALIASES[@]}; BASH_ALIASES=([q]=r); alias
+| 0
+| alias z='y'
+| z
+| 3
+| alias a='b'
+| alias c='d'
+| alias q='r'
+| alias z='y'
+
+$ hash -p /bin/ls q; hash; echo ${!BASH_CMDS[@]} ${BASH_CMDS[@]}; unset 'BASH_CMDS[q]'; hash
+| hits	command
+|    0	/bin/ls
+| q /bin/ls
+| hits	command
+|    0	/bin/ls
+
+$ echo $((BASH_SUBSHELL+1)) $((UID>=0)) $((SECONDS)); (( SECONDS=100 )); echo $SECONDS; ((RANDOM=4)); echo $RANDOM; let UID=5; echo $?
+| 1 1 0
+| 100
+| 1693
+| s.sh: line 1: UID: readonly variable
+| 1
+
+$ read UID <<< 5; echo $?; read SECONDS <<< 77; echo $SECONDS; printf -v RANDOM 5; echo $RANDOM; for UID in 1; do echo no; done; echo $?
+| s.sh: line 1: UID: readonly variable
+| 1
+| 77
+| 18498
+| s.sh: line 1: UID: readonly variable
+| 1
+
+$ DIRSTACK[0]=/etc; echo $?; dirs | grep -c etc; DIRSTACK[5]=x; echo $?; unset 'DIRSTACK[0]'; echo $?
+| 0
+| 0
+| 0
+| 0
+
+$ cd /; pushd /usr >/dev/null; pushd /etc >/dev/null; echo ${DIRSTACK[@]} ${#DIRSTACK[@]} "${DIRSTACK[-1]}" "${!DIRSTACK[@]}"; for d in "${DIRSTACK[@]}"; do echo $d; done; DIRSTACK=(a b); dirs
+| /etc /usr / 3 / 0 1 2
+| /etc
+| /usr
+| /
+| /etc b /
+
+# $_
+
+$ export x=$'a\nb' y=$'a\tb'; declare -p x y; export -p | grep -A1 ' [xy]='; readonly x; readonly -p | grep -A1 x=
+| declare -x x=$'a\nb'
+| declare -x y=$'a\tb'
+| declare -x x=$'a\nb'
+| declare -x y=$'a\tb'
+| declare -rx x=$'a\nb'
+
+$ f() { local x=$'a\nb'; local -p; declare -p x; }; f; z=$'\001'; declare -p z
+| declare -- x=$'a\nb'
+| declare -- x=$'a\nb'
+| declare -- z=$'\001'
+
+$ unset PIPESTATUS; true | false; echo "${PIPESTATUS[@]}"
+| 0 1
+
+$ echo a; x=5; echo "[$_]"; echo b; x=$(echo c); echo "[$_]"; echo b; a=(1 2); echo "[$_]"; echo b; x=5 true; echo "[$_]"; echo b; ((1)); echo "[$_]"; [[ a ]]; echo "[$_]"; for i in q; do echo "[$_]"; done; echo "[$_]"
+| a
+| []
+| b
+| []
+| b
+| []
+| b
+| [true]
+| b
+| [b]
+| [[b]]
+| [[[b]]]
+| [[[[b]]]]
+
+# DEBUG traps, and what functions keep
+
+$ set -T; f() { true; }; trap 'echo "D:$BASH_COMMAND:$LINENO"' DEBUG; f a
+> f; (f)
+| D:f a:1
+| D:f a:1
+| D:true:1
+| D:f:2
+| D:f:1
+| D:true:1
+| D:f:2
+| D:f:1
+| D:true:1
+
+$ f() { true; }; trap 'echo "D:$BASH_COMMAND"' DEBUG; f a; declare -ft f; f b
+| D:f a
+| D:declare -ft f
+| D:f b
+| D:f b
+| D:true
+
+$ 
+> f() {
+> echo a
+> }
+> shopt -s extdebug
+> declare -F f; shopt -u extdebug; declare -F f nosuch; echo $?
+| f 2 s.sh
+| f
+| 1
+
+$ set -e; trap 'echo D; false' DEBUG; echo a || echo b; echo c
+| D
+[1]
+
+$ set -e; trap false DEBUG; if true; then echo x; fi; echo y
+[1]
+
+$ set -e; trap 'echo e' ERR; trap 'echo x' EXIT; trap 'echo D; false' DEBUG; echo a
+| D
+| e
+| x
+[1]
+
+$ set -e; trap 'echo D; (exit 5)' DEBUG; echo a
+| D
+[5]
+
+$ trap 'echo x' EXIT; trap 'echo D; exit 4' DEBUG; echo a
+| D
+| x
+[4]
+
+$ trap 'echo D; false; echo q' DEBUG; set -e; echo a
+| D
+| q
+| D
+[1]
+
+$ set -e; f() { echo in; }; trap 'echo D; false' DEBUG; (f); echo y
+| in
+| D
+[1]
+
+$ trap 'echo D; false' DEBUG; echo a; echo $?
+| D
+| a
+| D
+| 0
+
+$ set -T; f() { return 3; }; trap 'echo "D $?"' DEBUG; f; echo $?
+| D 0
+| D 0
+| D 0
+| D 3
+| 3
+
+$ set -eT; f() { echo in; }; trap '[ "$BASH_COMMAND" != "echo in" ]' DEBUG; f; echo y
+[1]
+
+$ for i in 1 2; do f() { echo "f $i"; }; f; done; f
+| f 1
+| f 2
+| f 2
+
+$ f() { echo x; }; B=1; set | grep -A3 '^f ()'; declare | grep -c '^f ()'; set -o posix; set | grep -c '^f ()'
+| f () 
+| { 
+|     echo x
+| }
+| 1
+| 0
+[1]
+
+# not in the apps
+$ hash -r; hash -l; hash -d ls; echo $?; ls >/dev/null; hash -d nosuch; echo $?; hash -d ls; echo $?; hash -l
+| 0
+| s.sh: line 1: hash: nosuch: not found
+| 1
+| 0
+
+$ trap 'echo "x $?"; false' EXIT; trap 'echo D; exit 4' DEBUG; (echo a); echo b
+| a
+| D
+| x 4
+[4]
+
+$ (trap 'echo x' EXIT; trap 'echo D; exit 4' DEBUG; echo a); echo $?; trap 'echo E' DEBUG; echo b
+| D
+| x
+| 4
+| E
+| b
+
+$ mkdir d e; printf 'echo in d\n' > d/pt; printf 'echo in e\n' > e/pt; chmod +x d/pt e/pt; PATH=$PWD/d:$PATH; hash -p $PWD/e/pt pt; pt; hash pt; pt; PATH=$PWD/e:$PATH; pt; hash -p $PWD/d/pt pt; pt; hash -r; pt
+| in e
+| in d
+| in e
+| in d
+| in e

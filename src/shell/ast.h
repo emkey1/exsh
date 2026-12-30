@@ -37,6 +37,7 @@ typedef struct ShellCommandSubstitutionArray {
 
 typedef struct {
     char *text;
+    char *written; /* as it stands in the source, or NULL for a word that isn't there */
     bool single_quoted;
     bool double_quoted;
     bool has_parameter_expansion;
@@ -65,6 +66,7 @@ typedef enum {
 
 typedef struct {
     ShellRedirectionType type;
+    bool strips_tabs; /* <<- */
     char *io_number;
     ShellWord *target;
     char *here_document;
@@ -117,6 +119,7 @@ typedef struct {
 typedef struct ShellLoop {
     bool is_until;
     bool is_for;
+    bool is_select; /* a for loop that asks which value */
     bool is_cstyle_for;
     ShellWord *for_variable;
     ShellWordArray for_values;
@@ -162,6 +165,7 @@ typedef struct ShellCase {
 
 typedef struct ShellBraceGroup {
     struct ShellProgram *body;
+    bool is_condition; /* the list between `if` and `then`: no braces */
     ShellRedirectionArray redirections;
 } ShellBraceGroup;
 

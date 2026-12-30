@@ -138,6 +138,9 @@ static const ShellBuiltinEntry kShellBuiltins[] = {
     {"rea", "rea", -1},
     {"exsh", "exsh", -1},
     {"sh", "exsh", -1},
+#if defined(PSCAL_TARGET_IOS)
+    {"bash", "exsh", -1}, /* On a host it is the system's own. */
+#endif
     {"resize", "resize", -1},
     {"rm", "rm", -1},
     {"ping", "ping", -1},

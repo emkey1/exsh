@@ -3,6 +3,7 @@
 #include "shell/word_encoding.h"
 #include "shell/quote_markers.h"
 #include "shell/function.h"
+#include "shell/printer.h"
 #include "vm/string_sentinels.h"
 #include "core/utils.h"
 #include "vm/vm.h"
@@ -1022,7 +1023,8 @@ static void compileBody(BytecodeChunk *chunk, const ShellCommand *command, bool 
              command->exec.is_pipeline_tail ? 1 : 0,
              line,
              command->column,
-             command->type == SHELL_COMMAND_SIMPLE && commandIsAloneInPipeline(command) ? ";simple=1" : "");
+             command->type == SHELL_COMMAND_SUBSHELL ? ";sub=1"
+             : command->type == SHELL_COMMAND_SIMPLE && commandIsAloneInPipeline(command) ? ";simple=1" : "");
     emitConstantOperand(chunk, ptr_index, line);
     emitPushString(chunk, meta, line);
     char *label = command->type == SHELL_COMMAND_SIMPLE ? buildJobLabel(command) : NULL;
@@ -1064,7 +1066,7 @@ static void compileLoop(BytecodeChunk *chunk, const ShellCommand *command, bool 
     snprintf(meta,
              sizeof(meta),
              "mode=%s;redirs=%zu;condkind=%d;condwords=%zu;condline=%d;bodykind=%d;bodywords=%zu;bodyline=%d%s",
-             isFor ? "for" : isCStyle ? "cfor" : loop->is_until ? "until" : "while",
+             loop->is_select ? "select" : isFor ? "for" : isCStyle ? "cfor" : loop->is_until ? "until" : "while",
              redir_count,
              (int)condition.kind,
              condition.word_count,
@@ -1324,7 +1326,10 @@ static void compileFunction(BytecodeChunk *chunk, const ShellFunction *function,
     emitPushString(chunk, function->name ? function->name : "", line);
     emitPushString(chunk, function->parameter_metadata ? function->parameter_metadata : "", line);
     emitConstantOperand(chunk, ptr_index, line);
-    emitBuiltinProc(chunk, "__shell_define_function", 3, line);
+    char *text = shellFunctionText(function);
+    emitPushString(chunk, text ? text : "", line);
+    free(text);
+    emitBuiltinProc(chunk, "__shell_define_function", 4, line);
 }
 
 static void compileCommand(BytecodeChunk *chunk, const ShellCommand *command, bool runs_in_background) {

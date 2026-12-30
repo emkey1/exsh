@@ -4,7 +4,7 @@ enable -a | while read -r word name; do
     [ -n "$(help -s "$name")" ] || echo "no usage for $name"
 done
 help -l | while read -r name rest; do
-    type "${name%% *}" > /dev/null || echo "$name does not exist"
+    [ "$name" = "((" ] || type "${name%% *}" > /dev/null || echo "$name does not exist"
 done
 { help; help -l; help -l | while read -r name rest; do help "$name"; done; } |
     while IFS= read -r line; do [ ${#line} -lt 80 ] || echo "too wide: $line"; done

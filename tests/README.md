@@ -10,7 +10,7 @@ Use `--list` to enumerate available cases or `--only <id>` to filter by test id
 substring. Test definitions live in `tests/manifest.json` and reuse the example
 programs under `examples/exsh/`.
 
-`tests/small_scripts.txt` holds some 600 scripts of a line or two, each with what bash 5.2 prints for it.
+`tests/small_scripts.txt` holds some 960 scripts of a line or two, each with what bash 5.2 prints for it.
 `tests/known_differences.txt` holds another 70 with what exsh prints, for the differences that the manual names: one
 that fails there has become equal or worse, and in the first case it moves to the other table. `tools/small_scripts.py
 SHELL TABLE...` runs them in a second or two, and `run.sh` does so after the manifest. For a new one write its `$` line

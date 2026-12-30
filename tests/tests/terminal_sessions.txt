@@ -1,0 +1,403 @@
+# What a terminal shows for these sessions in bash 5.2. tools/terminal_sessions.py runs them; its head describes the form.
+
+# PROMPT_COMMAND
+
+$ PROMPT_COMMAND='echo pc $?; x=$((x+1))'
+> false
+> echo $? $x
+> PROMPT_COMMAND=('echo one' 'echo two; false')
+> echo $?
+> unset PROMPT_COMMAND
+> echo $_
+| P> PROMPT_COMMAND='echo pc $?; x=$((x+1))'
+| pc 0
+| P> false
+| pc 1
+| P> echo $? $x
+| 1 2
+| pc 0
+| P> PROMPT_COMMAND=('echo one' 'echo two; false')
+| one
+| two
+| P> echo $?
+| 0
+| one
+| two
+| P> unset PROMPT_COMMAND
+| P> echo $_
+| PROMPT_COMMAND
+| [file]
+| PROMPT_COMMAND='echo pc $?; x=$((x+1))'
+| false
+| echo $? $x
+| PROMPT_COMMAND=('echo one' 'echo two; false')
+| echo $?
+| unset PROMPT_COMMAND
+| echo $_
+| exit
+
+# PS0, and the numbers \# and \!
+
+$ PS0='before \# \! '
+> echo hi
+> for i in 1 2; do echo $i; done
+> PS1='P\#> '
+> echo a
+> echo b; echo c
+> PS1=
+| P> PS0='before \# \! '
+| P> echo hi
+| before 2 2 hi
+| P> for i in 1 2; do echo $i; done
+| before 3 3 1
+| 2
+| P> PS1='P\#> '
+| before 4 4 P5> echo a
+| before 5 5 a
+| P6> echo b; echo c
+| before 6 6 b
+| c
+| P7> PS1=
+| before 7 7 exit
+| before 8 8
+| [file]
+| PS0='before \# \! '
+| echo hi
+| for i in 1 2; do echo $i; done
+| PS1='P\#> '
+| echo a
+| echo b; echo c
+| PS1=
+| exit
+
+# HISTCONTROL
+
+$ HISTCONTROL=ignorespace:ignoredups
+>  echo secret
+> echo a
+> echo a
+> echo b
+> echo a
+> history
+| P> HISTCONTROL=ignorespace:ignoredups
+| P>  echo secret
+| secret
+| P> echo a
+| a
+| P> echo a
+| a
+| P> echo b
+| b
+| P> echo a
+| a
+| P> history
+|     1  HISTCONTROL=ignorespace:ignoredups
+|     2  echo a
+|     3  echo b
+|     4  echo a
+|     5  history
+| [file]
+| HISTCONTROL=ignorespace:ignoredups
+| echo a
+| echo b
+| echo a
+| history
+| exit
+
+$ HISTCONTROL=ignoreboth:erasedups
+> echo a
+> echo b
+>  echo c
+> echo a
+> history
+> history -w; cat $H
+| P> HISTCONTROL=ignoreboth:erasedups
+| P> echo a
+| a
+| P> echo b
+| b
+| P>  echo c
+| c
+| P> echo a
+| a
+| P> history
+|     1  HISTCONTROL=ignoreboth:erasedups
+|     2  echo b
+|     3  echo a
+|     4  history
+| P> history -w; cat $H
+| HISTCONTROL=ignoreboth:erasedups
+| echo b
+| echo a
+| history
+| history -w; cat $H
+| [file]
+| HISTCONTROL=ignoreboth:erasedups
+| echo b
+| echo a
+| history
+| history -w; cat $H
+| exit
+
+# HISTIGNORE
+
+$ HISTIGNORE='ls*:&:[ab]:echo '\''\&'\'':exit'
+> echo a
+> echo a
+> ls -d .
+> a
+> echo '&'
+> echo b
+> history
+| P> HISTIGNORE='ls*:&:[ab]:echo '\''\&'\'':exit'
+| P> echo a
+| a
+| P> echo a
+| a
+| P> ls -d .
+| .
+| P> a
+| a: command not found
+| P> echo '&'
+| &
+| P> echo b
+| b
+| P> history
+|     1  HISTIGNORE='ls*:&:[ab]:echo '\''\&'\'':exit'
+|     2  echo a
+|     3  echo b
+|     4  history
+| [file]
+| HISTIGNORE='ls*:&:[ab]:echo '\''\&'\'':exit'
+| echo a
+| echo b
+| history
+
+# HISTTIMEFORMAT
+
+$ HISTTIMEFORMAT='%Y '
+> echo a
+> history | sed 's/20[0-9][0-9]/YEAR/'
+> HISTTIMEFORMAT=
+> echo b
+> history
+> unset HISTTIMEFORMAT
+> echo c
+> history 3
+| P> HISTTIMEFORMAT='%Y '
+| P> echo a
+| a
+| P> history | sed 's/20[0-9][0-9]/YEAR/'
+|     1  YEAR HISTTIMEFORMAT='%Y '
+|     2  YEAR echo a
+|     3  YEAR history | sed 's/20[0-9][0-9]/YEAR/'
+| P> HISTTIMEFORMAT=
+| P> echo b
+| b
+| P> history
+|     1  HISTTIMEFORMAT='%Y '
+|     2  echo a
+|     3  history | sed 's/20[0-9][0-9]/YEAR/'
+|     4  HISTTIMEFORMAT=
+|     5  echo b
+|     6  history
+| P> unset HISTTIMEFORMAT
+| P> echo c
+| c
+| P> history 3
+|     7  unset HISTTIMEFORMAT
+|     8  echo c
+|     9  history 3
+| [file]
+| HISTTIMEFORMAT='%Y '
+| echo a
+| history | sed 's/20[0-9][0-9]/YEAR/'
+| HISTTIMEFORMAT=
+| echo b
+| history
+| unset HISTTIMEFORMAT
+| echo c
+| history 3
+| exit
+
+$ !SETUP printf '#1000000000\nfor i in 1\ndo echo $i\ndone\n#1000000100\necho x\n' > k
+> unset HISTFILE; rm -f $H
+> HISTTIMEFORMAT='%F %T '
+> history -r k
+> history | grep '2001[-]'
+> history -c
+> history -r k
+> history | grep '2001[-]'
+| P> unset HISTFILE; rm -f $H
+| P> HISTTIMEFORMAT='%F %T '
+| P> history -r k
+| P> history | grep '2001[-]'
+|     4  2001-09-09 01:46:40 for i in 1
+|     5  2001-09-09 01:48:20 echo x
+| P> history -c
+| P> history -r k
+| P> history | grep '2001[-]'
+|     2  2001-09-09 01:46:40 for i in 1
+|     3  2001-09-09 01:48:20 echo x
+| [file]
+| none
+
+# HISTSIZE and HISTFILESIZE
+
+$ !SETUP printf 'one\ntwo\nthree\nfour\n' > $H
+> HISTSIZE=3
+> history | cut -c8-
+> echo a
+> history | cut -c8-
+> HISTSIZE=0
+> echo q
+> history
+> HISTSIZE=-1
+> echo r
+> history | cut -c8-
+| P> HISTSIZE=3
+| P> history | cut -c8-
+| four
+| HISTSIZE=3
+| history | cut -c8-
+| P> echo a
+| a
+| P> history | cut -c8-
+| history | cut -c8-
+| echo a
+| history | cut -c8-
+| P> HISTSIZE=0
+| P> echo q
+| q
+| P> history
+| P> HISTSIZE=-1
+| P> echo r
+| r
+| P> history | cut -c8-
+| echo r
+| history | cut -c8-
+| [file]
+| echo r
+| history | cut -c8-
+| exit
+
+$ !SETUP printf 'one\ntwo\nthree\nfour\n' > $H
+> HISTFILESIZE=2
+> echo y
+> echo z
+| P> HISTFILESIZE=2
+| P> echo y
+| y
+| P> echo z
+| z
+| [file]
+| echo z
+| exit
+
+# IGNOREEOF
+
+$ IGNOREEOF=2
+> ^D
+> ^D
+> echo a
+> ^D
+> ^D
+> ^D
+| P> IGNOREEOF=2
+| P> Use "exit" to leave the shell.
+| P> Use "exit" to leave the shell.
+| P> echo a
+| a
+| P> Use "exit" to leave the shell.
+| P> Use "exit" to leave the shell.
+| [file]
+| IGNOREEOF=2
+| echo a
+
+$ set -o ignoreeof
+> echo $IGNOREEOF
+> ^D
+> set +o ignoreeof
+> echo "[$IGNOREEOF]"
+> IGNOREEOF=x
+> shopt -o ignoreeof
+> ^D
+> unset IGNOREEOF
+> ^D
+| P> set -o ignoreeof
+| P> echo $IGNOREEOF
+| 10
+| P> Use "exit" to leave the shell.
+| P> set +o ignoreeof
+| P> echo "[$IGNOREEOF]"
+| []
+| P> IGNOREEOF=x
+| P> shopt -o ignoreeof
+| ignoreeof      	on
+| P> Use "exit" to leave the shell.
+| P> unset IGNOREEOF
+| [file]
+| set -o ignoreeof
+| echo $IGNOREEOF
+| set +o ignoreeof
+| echo "[$IGNOREEOF]"
+| IGNOREEOF=x
+| shopt -o ignoreeof
+| unset IGNOREEOF
+
+# set -o history
+
+$ echo a
+> set +o history
+> echo b
+> set -o history
+> echo c
+> history
+> echo $HISTCMD
+| P> echo a
+| a
+| P> set +o history
+| P> echo b
+| b
+| P> set -o history
+| P> echo c
+| c
+| P> history
+|     1  echo a
+|     2  set +o history
+|     3  echo c
+|     4  history
+| P> echo $HISTCMD
+| 5
+| [file]
+| echo a
+| set +o history
+| echo c
+| history
+| echo $HISTCMD
+| exit
+
+$ PROMPT_COMMAND='exit 3'
+> echo no
+| P> PROMPT_COMMAND='exit 3'
+| [file]
+| PROMPT_COMMAND='exit 3'
+
+$ PROMPT_COMMAND=nosuch
+> echo still
+> PROMPT_COMMAND='history -a'
+> echo x
+| P> PROMPT_COMMAND=nosuch
+| nosuch: command not found
+| P> echo still
+| still
+| nosuch: command not found
+| P> PROMPT_COMMAND='history -a'
+| P> echo x
+| x
+| [file]
+| PROMPT_COMMAND=nosuch
+| echo still
+| PROMPT_COMMAND='history -a'
+| echo x
+| exit
