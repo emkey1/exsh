@@ -2543,6 +2543,17 @@ def scenario_killed_while_stopped(shell: PtyShell) -> tuple[bool, str]:
     return _typed_cases(shell, cases)
 
 
+def scenario_killed_in_a_substitution(shell: PtyShell) -> tuple[bool, str]:
+    """A job of the prompt that is in a substitution ends when it is killed, and nothing more of it runs. In the apps it
+    took itself for the prompt there, which SIGTERM doesn't end."""
+    cases = []
+    for name, number in (("TERM", 15), ("HUP", 1), ("KILL", 9)):
+        for job in ("( x=$(sleep 30); echo no )", "true $(sleep 30)", "{ x=$(sleep 30; echo a); echo no; }"):
+            cases.append((f'{job} & sleep 0.4; kill -{name} $!; wait $!; echo out""_$?', [(str(128 + number),)],
+                          f"0 {128 + number}"))
+    return _typed_cases(shell, cases)
+
+
 def scenario_a_prompt_outlives_sigterm(shell: PtyShell) -> tuple[bool, str]:
     """`kill 0` at a prompt is for what runs in the shell's group, not for the shell."""
     ok, reason = _wait_for_prompt(shell)
@@ -3339,6 +3350,11 @@ SCENARIOS: List[Scenario] = [
         test_id="interactive_killed_while_stopped",
         name="wait gives the signal of a job that was killed where it had stopped",
         run=scenario_killed_while_stopped,
+    ),
+    Scenario(
+        test_id="interactive_killed_in_substitution",
+        name="A killed job ends in a substitution too",
+        run=scenario_killed_in_a_substitution,
     ),
     Scenario(
         test_id="interactive_modes_after_a_signal",
