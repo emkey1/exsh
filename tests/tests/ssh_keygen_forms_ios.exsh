@@ -16,7 +16,7 @@ fp() { ssh-keygen -l -f "$1" | cut -d' ' -f2; }
 ssh-keygen -q -t ed25519 -N "" -C one -f a < /dev/null; echo "first $?"
 ssh-keygen -q -t ed25519 -N "" -C two -f b < /dev/null; echo "second $?"
 ssh-keygen -q -t rsa -b 1024 -N "" -C three -f c < /dev/null; echo "rsa $?"
-ssh-keygen -q -t ecdsa -N secret1 -C four -f e < /dev/null; echo "encrypted $?"
+ssh-keygen -q -t ecdsa -b 256 -N secret1 -C four -f e < /dev/null; echo "encrypted $?"
 ssh-keygen -l -f a > /dev/null; echo "list private $?"
 ssh-keygen -y -P secret1 -f e > e.out; echo "public of encrypted $?"
 cmp -s e.out e.pub && echo "same public" || { echo "public differs"; cat e.out e.pub; }
@@ -53,6 +53,13 @@ while [ $i -lt 8 ]; do
     case "$(cat y.pub 2>/dev/null)" in "ssh-ed25519 "*" yy") ;; *) bad=$((bad+1));; esac
 done
 echo "two at once bad=$bad"
+
+# -R and -H rewrite a known_hosts file from its own folder (OpenSSH 10.7 goes there), which must not be the shell's.
+mkdir kh; echo "alpha $(cut -d' ' -f1,2 b.pub)" > kh/known; echo "beta $(cut -d' ' -f1,2 c.pub)" >> kh/known
+ssh-keygen -R alpha -f kh/known > /dev/null 2>&1; echo "removed $? $(cut -d' ' -f1 kh/known) $(ls kh | tr '\n' ' ')"
+ssh-keygen -H -f kh/known > /dev/null 2>&1; echo "hashed $? $(cut -c1-3 kh/known)"
+ssh-keygen -F beta -f kh/known > /dev/null; echo "found $?"
+[ "$(pwd -P)" = "$(cd "$d" && pwd -P)" ] && [ -f b.pub ] && echo "same folder" || echo "the shell moved to $(pwd)"
 
 cd /
 rm -rf "$d"
