@@ -29,7 +29,7 @@ HARNESS_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = HARNESS_ROOT.parent
 DEFAULT_MANIFEST = HARNESS_ROOT / "tests" / "manifest.json"
 # Seconds a test may take. A run of translated scripts needs more: the first run of one compiles it.
-DEFAULT_TIMEOUT = float(os.environ.get("EXSH_TEST_TIMEOUT") or 20.0)
+DEFAULT_TIMEOUT = float(os.environ.get("EXSH_TEST_TIMEOUT") or 60.0)  # one test sleeps for 14 seconds in all
 # A test may print any bytes. Bad ones show up escaped and fail that test's comparison.
 OUTPUT_ERRORS = "backslashreplace"
 
