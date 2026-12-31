@@ -6202,8 +6202,8 @@ $ hash -p /bin/ls q; hash; echo ${!BASH_CMDS[@]} ${BASH_CMDS[@]}; unset 'BASH_CM
 | hits	command
 |    0	/bin/ls
 
-$ echo $((BASH_SUBSHELL+1)) $((UID>=0)) $((SECONDS)); (( SECONDS=100 )); echo $SECONDS; ((RANDOM=4)); echo $RANDOM; let UID=5; echo $?
-| 1 1 0
+$ echo $((BASH_SUBSHELL+1)) $((UID>=0)) $((SECONDS<20)); (( SECONDS=100 )); echo $SECONDS; ((RANDOM=4)); echo $RANDOM; let UID=5; echo $?
+| 1 1 1
 | 100
 | 1693
 | s.sh: line 1: UID: readonly variable

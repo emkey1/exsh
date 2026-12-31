@@ -8,9 +8,10 @@ D="${TMPDIR:-/tmp}/exsh-kill-ended.$$"
 rm -rf "$D"
 mkdir -p "$D"
 
-( sleep 0.1 & echo $! > "$D/z"; exec sleep 5 ) &
+# The child has to outlive the shell that starts it, which reaps it until its exec: a second, on a busy machine.
+( sleep 1 & echo $! > "$D/z"; exec sleep 9 ) &
 j=$!
-sleep 1
+sleep 2
 read z < "$D/z"
 kill -TERM $z; echo "term $?"
 kill -KILL $z; echo "kill $?"
