@@ -1,6 +1,5 @@
-# `set -e` and ERR traps in a script translated to C (`exsh --native`): that code has to stop where the
-# VM does. A failure went unseen there, so everything after `set -e; false` ran. The cases stand in the
-# script's own body, because a function's or a subshell's runs in the VM.
+# `set -e` and ERR traps in a script's own body, run with `exsh --native`, which changes nothing in it. A
+# failure went unseen while that translated the script to C, so everything after `set -e; false` ran.
 trap 'echo "ERR $? line $LINENO"' ERR
 false
 true

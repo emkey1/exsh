@@ -35,24 +35,17 @@ with.
 ```sh
 exsh script.sh args...                # compile (cached) and run
 exsh -eu script.sh                    # with options of set; -n only checks the syntax
-exsh --native script.sh               # translate to C, compile, run that
 exsh --bundle script.sh -o tool       # one executable, the bytecode and text inside
-exsh --build script.sh -o tool        # one executable, the C translation inside
 exsh --deny proc script.sh            # builtins only: starting a program is refused
 ```
 
 - `--no-cache` compiles fresh and neither reads nor writes the bytecode cache
   (`~/.pscal/bc_cache`); `--prune-cache` removes entries whose source is gone.
-- `--native` translates the script to C, compiles it with the system C
-  compiler and runs that, cached in `~/.pscal/native_cache`; if a step fails it
-  runs in the VM. It needs the VM's headers, which the umbrella build of
-  [PSCAL](https://github.com/emkey1/pscal) provides; a build of this
-  repository alone runs the script in the VM. It applies to the script or the
-  `-c` text, not to each interactive line. A shell script spends most of its
-  time in the programs it starts, so expect less from it than in the other
-  languages.
+- `--native`, with which PSCAL's other languages run a program as compiled C, is
+  accepted and does nothing: a script's time goes into the shell's own commands
+  and expansions, which are compiled already, and into the programs it starts.
 - `--bundle` writes a copy of `exsh` with the compiled script and its text
-  appended; `--build` also puts in the C translation. See
+  appended; `--build` does the same. See
   [bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
 - `--deny LIST` refuses builtins of these effect classes: `io`, `net`,
   `proc`, `clock`, `random`, `ext`, `sys`, `all`. With `proc` the shell's own

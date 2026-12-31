@@ -2779,7 +2779,7 @@
             "id": "bash_parity_native_errexit",
             "name": "set -e and ERR traps with --native",
             "category": "control",
-            "description": "A script translated to C stops at a failed command, runs its ERR trap and leaves loops where the VM and bash do. Its failures went unseen.",
+            "description": "A script stops at a failed command, runs its ERR trap and leaves loops where bash does; --native changes nothing in it.",
             "script": "Tests/exsh/tests/bash_parity_native_errexit.exsh",
             "expect": "match_bash",
             "exsh_args": [

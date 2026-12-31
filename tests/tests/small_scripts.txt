@@ -3768,17 +3768,14 @@ $ a=([3]=x y [1]=z w); echo "${!a[@]}: ${a[@]}"; a=([1 + 1]=p [ 5 ]=q r); echo "
 | 2 3 5 6: ps t q r
 | 3 5: 3 2
 
-$ if a[1 + 1]=x; then echo ${!a[@]}; fi; { a[1 + 2]=x; }; ( a[1 + 3]=x; echo ${!a[@]} ); ! a[1 + 4]=x; echo $?; x=1 a[1 + 5]=y z=2; echo ${!a[@]} $x $z; case x in x) a[1 + 6]=w;; esac; echo ${!a[@]}; true && a[1 + 7]=v; echo ${!a[@]}; time a[1 + 8]=v 2>/dev/null; echo ${!a[@]}
+$ if a[1 + 1]=x; then echo ${!a[@]}; fi; { a[1 + 2]=x; }; ( a[1 + 3]=x; echo ${!a[@]} ); ! a[1 + 4]=x; echo $?; x=1 a[1 + 5]=y z=2; echo ${!a[@]} $x $z; case x in x) a[1 + 6]=w;; esac; echo ${!a[@]}; true && a[1 + 7]=v; echo ${!a[@]}; TIMEFORMAT=timed; time a[1 + 8]=v 2>/dev/null; echo ${!a[@]}
 | 2
 | 2 3 4
 | 1
 | 2 3 5 6 1 2
 | 2 3 5 6 7
 | 2 3 5 6 7 8
-|
-| real	0m0.000s
-| user	0m0.000s
-| sys	0m0.000s
+| timed
 | 2 3 5 6 7 8 9
 
 $ a=(5 6 7); i=1; a[i]=; echo "${a[1]}|"; a[i]="p q"; echo "${a[1]}"; a[i]=~; [ "${a[1]}" = "$HOME" ] && echo home; a[i]=x:~/b; [ "${a[1]}" = "x:$HOME/b" ] && echo home2; a[i]=$(echo 'k  l'); echo "${a[1]}"; a[i]=*; echo "${a[1]}"; a[i]={x,y}; echo "${a[1]}"

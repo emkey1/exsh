@@ -714,10 +714,10 @@ static const char SHELL_USAGE[] =
     "      --noediting           Accepted and without effect.\n"
     "  --                        The end of the options.\n"
     PSCAL_HELP_CACHE
-    PSCAL_HELP_NATIVE
+    PSCAL_HELP_NATIVE_SHELL
     "\n"
     "Scripts to hand out:\n"
-    PSCAL_HELP_BUNDLE
+    PSCAL_HELP_BUNDLE_SHELL
     "\n"
     "What the script may do:\n"
     PSCAL_HELP_EFFECTS
@@ -4638,10 +4638,6 @@ int exsh_main(int argc, char **argv) {
     } while (0)
 #endif
     ShellRunOptions options = {0};
-    /* --native and --build apply to the script or the -c text only: not to each line
-     * at a prompt, nor to startup files. */
-    bool native_flag = false;
-    bool build_flag = false;
     options.frontend_path = (argc > 0) ? argv[0] : "exsh";
     options.quiet = true;
     options.suppress_warnings = true;
@@ -4728,10 +4724,9 @@ int exsh_main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--no-cache") == 0) {
             options.no_cache = 1;
         } else if (strcmp(argv[i], "--native") == 0) {
-            native_flag = true;
+            /* Without effect: C would call the same functions that the VM calls */
         } else if (strcmp(argv[i], "--build") == 0) {
             bundle_flag = 1;
-            build_flag = true;
         } else if (strcmp(argv[i], "--semantic-warnings") == 0) {
             options.suppress_warnings = false;
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
@@ -4908,8 +4903,6 @@ int exsh_main(int argc, char **argv) {
         script_options.exit_on_signal = true;
         script_options.bundle = self_bundle;
         script_options.bundle_out = bundle_out;
-        script_options.native = native_flag;
-        script_options.build = build_flag;
         int status = shellRunSource(src, path, &script_options, &exit_requested);
         (void)exit_requested;
         free(src);
@@ -4933,7 +4926,6 @@ int exsh_main(int argc, char **argv) {
             EXSH_RETURN(vmExitWithCleanup(startup_status));
         }
         ShellRunOptions command_options = options;
-        command_options.native = native_flag;
         command_options.no_cache = 1;
         command_options.exit_on_signal = true;
         bool exit_requested = false;

@@ -76,7 +76,7 @@ class TestCase:
     prime_cache: bool
     bash_args: List[str]
     bash_cmd: Optional[str]
-    exsh_args: List[str]  # options for exsh alone, before the script (--native)
+    exsh_args: List[str]  # options for exsh alone, before the script
 
 
 @dataclass
@@ -258,10 +258,8 @@ def evaluate(
     reason: Optional[str] = None
     passed = True
 
-    # Allow tests to self-skip (return 77) without failing the suite. A build from this repository
-    # alone doesn't have what --native compiles with, and says so.
-    cannot_translate = "--native" in case.exsh_args and "has no compile flags for translated programs" in stderr_text
-    if exsh_proc.returncode == 77 or cannot_translate:
+    # Allow tests to self-skip (return 77) without failing the suite.
+    if exsh_proc.returncode == 77:
         return TestResult(
             case=case,
             passed=True,
@@ -334,9 +332,6 @@ def evaluate(
 def run_case(executable: Path, bash_executable: Path, case: TestCase, env: Dict[str, str]) -> TestResult:
     if not case.script.exists():
         return TestResult(case=case, passed=False, reason=f"script not found: {case.script}")
-
-    if "--native" in case.exsh_args and not shutil.which(os.environ.get("CC") or "cc"):
-        return TestResult(case=case, passed=True, reason="skipped")  # it needs a C compiler
 
     if case.prime_cache:
         try:

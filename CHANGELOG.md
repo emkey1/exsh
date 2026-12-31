@@ -42,8 +42,13 @@ only. One entry per release that changes exsh.
   after the 254th word was lost, or run as a command of its own. A script with more than 65,536
   different words is refused with a message that says so.
 - `$(<file)` is what the file holds, and `<(<file)` reads it. Both were empty.
-- `set -e` and `ERR` traps work in a script translated to C (`--native`, `--build`), and a failure
-  in the body of a `for (( ))` ends a `set -e` script.
+- `--native` is accepted and has no effect, and `--build` does what `--bundle` does. Translated to C a
+  script ran no faster and took up to a minute to compile, and it ignored `set -e` and `ERR` traps.
+- A long loop doesn't grow. Each command kept up to 200 bytes for good, and a string that a loop makes longer kept every
+  length it has had.
+- iOS and Mac apps: a script that is killed, or whose tab is closed, runs its `EXIT` trap and gives back its memory. A
+  script on its own is told of a closed tab with `SIGHUP`, as on Linux, and has up to a second for its traps.
+- A failure in the body of a `for (( ))` ends a `set -e` script.
 - `$PIPESTATUS` holds the command's own status after `!`, and is set after `(( ))` and `[[ ]]`.
 - `set -x` shows `(( ))` as bash does, and a loop's condition. A `DEBUG` trap runs before a loop's
   condition, one set in a function runs there, and `$LINENO` in it is the command's line.

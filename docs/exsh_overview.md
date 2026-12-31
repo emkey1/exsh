@@ -55,11 +55,9 @@ The tracing, bytecode inspection and run flags are those of the other front ends
   Run the result with the script's arguments. This is for distribution, not
   source protection: the script text is stored readable. Not available in the
   iOS app. See [bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
-- `--build <script> [-o out]` does the same, with the script translated to C
-  and compiled inside; the executable runs that.
-- `--native` translates the script (or the `-c` text) to C, compiles it with
-  the system C compiler and runs that, cached in `~/.pscal/native_cache`. If a
-  step fails, the script runs in the VM with a notice. Not in the iOS app.
+- `--build <script> [-o out]` does the same, and `--native` has no effect. In PSCAL's
+  other languages they are for programs translated to C. A script gains nothing by it:
+  its time goes into the shell's commands and expansions, which are compiled already.
 - `--deny LIST` refuses builtins of these effect classes: `io`, `net`, `proc`,
   `clock`, `random`, `ext`, `sys`, `all`. `--deny proc` gives a builtins-only
   shell: its own commands, functions, control flow and `$(...)` run, and
