@@ -1,4 +1,5 @@
 #include "shell/ast.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(PSCAL_TARGET_IOS)
@@ -6,24 +7,37 @@
 #endif
 
 #if defined(PSCAL_TARGET_IOS)
-typedef struct ShellWordRegistryNode {
-    ShellWord *word;
-    struct ShellWordRegistryNode *next;
-} ShellWordRegistryNode;
-
+/* Every word there is, of all tabs, so that none is freed twice: a set of addresses, by open addressing in a power of
+ * two of places. Without memory it gives up, and every word is freed as it comes. */
 static pthread_mutex_t gShellWordRegistryLock = PTHREAD_MUTEX_INITIALIZER;
-static ShellWordRegistryNode *gShellWordRegistryHead = NULL;
+static ShellWord **gShellWordRegistry = NULL;
+static size_t gShellWordRegistryCount = 0;
+static size_t gShellWordRegistryRoom = 0;
 static bool gShellWordRegistryEnabled = true;
 
-static void shellWordRegistryDisableLocked(void) {
-    ShellWordRegistryNode *node = gShellWordRegistryHead;
-    while (node) {
-        ShellWordRegistryNode *next = node->next;
-        free(node);
-        node = next;
+static size_t shellWordRegistryPlace(ShellWord *const *places, size_t room, const ShellWord *word) {
+    size_t at = (size_t)((((uint64_t)(uintptr_t)word >> 4) * 0x9E3779B97F4A7C15ull) >> 32) & (room - 1);
+    while (places[at] && places[at] != word) {
+        at = (at + 1) & (room - 1);
     }
-    gShellWordRegistryHead = NULL;
-    gShellWordRegistryEnabled = false;
+    return at;
+}
+
+static bool shellWordRegistryResizeLocked(size_t room) {
+    ShellWord **places = (ShellWord **)calloc(room, sizeof(ShellWord *));
+    if (!places) {
+        return false;
+    }
+    for (size_t i = 0; i < gShellWordRegistryRoom; ++i) {
+        ShellWord *word = gShellWordRegistry[i];
+        if (word) {
+            places[shellWordRegistryPlace(places, room, word)] = word;
+        }
+    }
+    free(gShellWordRegistry);
+    gShellWordRegistry = places;
+    gShellWordRegistryRoom = room;
+    return true;
 }
 
 static void shellWordRegistryRegister(ShellWord *word) {
@@ -31,19 +45,17 @@ static void shellWordRegistryRegister(ShellWord *word) {
         return;
     }
     pthread_mutex_lock(&gShellWordRegistryLock);
-    if (!gShellWordRegistryEnabled) {
-        pthread_mutex_unlock(&gShellWordRegistryLock);
-        return;
+    if (gShellWordRegistryEnabled && (gShellWordRegistryCount + 1) * 2 > gShellWordRegistryRoom &&
+        !shellWordRegistryResizeLocked(gShellWordRegistryRoom ? gShellWordRegistryRoom * 2 : 256)) {
+        free(gShellWordRegistry);
+        gShellWordRegistry = NULL;
+        gShellWordRegistryCount = gShellWordRegistryRoom = 0;
+        gShellWordRegistryEnabled = false;
     }
-    ShellWordRegistryNode *node = (ShellWordRegistryNode *)malloc(sizeof(ShellWordRegistryNode));
-    if (!node) {
-        shellWordRegistryDisableLocked();
-        pthread_mutex_unlock(&gShellWordRegistryLock);
-        return;
+    if (gShellWordRegistryEnabled) {
+        gShellWordRegistry[shellWordRegistryPlace(gShellWordRegistry, gShellWordRegistryRoom, word)] = word;
+        gShellWordRegistryCount++;
     }
-    node->word = word;
-    node->next = gShellWordRegistryHead;
-    gShellWordRegistryHead = node;
     pthread_mutex_unlock(&gShellWordRegistryLock);
 }
 
@@ -52,28 +64,28 @@ static bool shellWordRegistryUnregister(ShellWord *word) {
         return false;
     }
     pthread_mutex_lock(&gShellWordRegistryLock);
-    if (!gShellWordRegistryEnabled) {
-        pthread_mutex_unlock(&gShellWordRegistryLock);
-        return true;
-    }
-    ShellWordRegistryNode *prev = NULL;
-    ShellWordRegistryNode *node = gShellWordRegistryHead;
-    while (node) {
-        if (node->word == word) {
-            if (prev) {
-                prev->next = node->next;
-            } else {
-                gShellWordRegistryHead = node->next;
+    bool known = !gShellWordRegistryEnabled;
+    if (gShellWordRegistryEnabled && gShellWordRegistryRoom > 0) {
+        const size_t room = gShellWordRegistryRoom;
+        size_t at = shellWordRegistryPlace(gShellWordRegistry, room, word);
+        if (gShellWordRegistry[at]) {
+            known = true;
+            gShellWordRegistry[at] = NULL;
+            gShellWordRegistryCount--;
+            /* Those behind it may have come past its place. */
+            for (at = (at + 1) & (room - 1); gShellWordRegistry[at]; at = (at + 1) & (room - 1)) {
+                ShellWord *moved = gShellWordRegistry[at];
+                gShellWordRegistry[at] = NULL;
+                gShellWordRegistry[shellWordRegistryPlace(gShellWordRegistry, room, moved)] = moved;
             }
-            free(node);
-            pthread_mutex_unlock(&gShellWordRegistryLock);
-            return true;
+            /* What a large script took goes back once it is gone. */
+            if (room > 4096 && gShellWordRegistryCount * 16 < room) {
+                (void)shellWordRegistryResizeLocked(room / 4);
+            }
         }
-        prev = node;
-        node = node->next;
     }
     pthread_mutex_unlock(&gShellWordRegistryLock);
-    return false;
+    return known;
 }
 #else
 static void shellWordRegistryRegister(ShellWord *word) {
